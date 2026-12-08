@@ -56,8 +56,7 @@ jobs:
           sleep 5
           docker exec srv node --version
           docker exec srv id
-          curl -s -m 30 -X POST localhost:8000/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | grep -o '"name":"[a-z_]*"' | tr '
-' ' '; echo
+          curl -s -m 30 -X POST localhost:8000/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | grep -o '"name":"[a-z_]*"' | tr ',' ' '; echo
           docker logs srv 2>&1 | tail -3
       - name: scan
         run: |
