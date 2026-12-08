@@ -39,7 +39,7 @@ const CUR = [
   ['블랙 코호시(승마)', 'Black Cohosh', ['black cohosh', 'cimicifuga', 'actaea racemosa', '블랙 코호시', '블랙 코호쉬', 'ブラックコホシュ', /승마\s*(?:추출|뿌리)/]],
   ['짐네마', 'Gymnema', ['gymnema', '짐네마', '김네마', 'ギムネマ']],
   ['테오브로민', 'Theobromine', ['theobromine', '테오브로민', 'テオブロミン']],
-  ['카스카라 사그라다', 'Cascara Sagrada', [/(?<![a-z])cascara(?![a-z])(?!\s*\(?\s*(?:coffee|cherry|tea))/, 'cascaroside', 'rhamnus purshiana', 'frangula purshiana', 'カスカラサグラダ', /카스카라(?!\s*(?:커피|티|차))/]],
+  ['카스카라 사그라다', 'Cascara Sagrada', [/(?<![a-z])cascara(?![a-z])(?!\s*\(?\s*(?:coffee|cherry|tea))/, 'cascaroside', 'rhamnus purshiana', 'frangula purshiana', 'カスカラサグラダ', /카스카라(?:[ \t]*사그라다)?(?!\s*(?:커피|티|차))/]],
   ['L-도파·무쿠나(벨벳빈)', 'L-Dopa, Mucuna', [/(?<![a-z0-9])l[\s-]*dopa(?![a-z])/, 'levodopa', 'mucuna', 'velvet bean', '무쿠나', /엘\s*-?\s*도파/, '레보도파', '벨벳 빈', 'ムクナ', 'レボドパ']],
   ['에키네시아', 'Echinacea', ['echinacea', '에키네시아', '에키나시아', '에키나세아', 'エキナセア']],
   ['디인돌릴메탄(DIM)', 'Diindolylmethane', ['diindolylmethane', 'diindolymethane', '디인돌릴메탄'], '', /(?<![A-Za-z0-9])DIM(?![A-Za-z0-9])/],
@@ -121,7 +121,9 @@ const DRUGS = [
   ['mefenamic acid', '메페남산', [W('mefenam(?:ic|at)'), W('asam mefenamat')]],
   ['dipyrone', '디피론', [W('dip[iy]ron[ea]?'), W('metami[sz]ol[ea]?'), '다이피론', '메타미졸', '4-아미노안티피린', '安乃近']],
   ['bisacodyl', '비사코딜', [W('bisa[ck]od[iy]l'), '比沙可啶', 'ビサコジル']],
-  ['glibenclamide', '글리벤클라미드', [W('glibenclamid[ea]?'), 'glyburide', W('glipi[sz]id[ea]?'), '글리피짓', '글리피지드', '格列本脲']],
+  ['glibenclamide', '글리벤클라미드', [W('glibenclamid[ea]?'), 'glyburide', '格列本脲']],
+  // 12/09: 글리피지드는 다른 당뇨약이라 글리벤클라미드와 따로 셈(기록도 따로)
+  ['glipizide', '글리피지드', [W('glipi[sz]id[ea]?'), '글리피짓', '글리피지드', '格列吡嗪']],
   ['lovastatin', '로바스타틴', [W('lovastatin[ea]?'), 'monacolin k', '洛伐他汀']],
   ['flibanserin', '플리반세린', ['filbanserin']],
   ['bupropion', '부프로피온', [W('bupropion[ea]?'), '安非他酮']],
@@ -177,7 +179,7 @@ const COCOA = /cocoa|cacao|chocolate|코코아|카카오|초콜릿/;
 // 12/08 재검토: 「Non-Melatonin」「zero melatonin」「0% THC」「Free of: A, B」「멜라토닌 미포함」「メラトニン不使用」「Melatonin: 0 mg」도 없다는 말
 // 12/09 시험지 4: 다른 나라 말의 없다는 말(인도네시아어 「Tidak mengandung」「Tanpa」, 스페인어 「Sin」「No contiene」, 독일어 「Ohne」, 프랑스어 「Sans」, 베트남어·태국어)
 const NEG = '(?:\\bno|\\bnever any|free of|free from|without|excludes?|excluding|not contain(?:s|ing)?|does not contain|do not contain' +
-  '|\\btidak mengandung|\\btanpa|\\bbebas(?: dari)?|\\bsin|\\blibre de|\\bno contiene|\\bohne|\\bfrei von|\\benth[aä]lt keine?n?|\\bsans|\\bne contient pas de?|\\bsenza|\\bnon contiene|\\bsem|\\bn[aã]o cont[eé]m|không chứa|không có|khong chua|khong co|ไม่มี|ปราศจาก|ไม่ผสม)';
+  '|\\btidak mengandung|\\btanpa|\\bbebas(?: dari)?|\\bsin|\\blibre de|\\bno contiene|\\bno (?:se )?detectad[oa]s?|\\bohne|\\bfrei von|\\benth[aä]lt keine?n?|\\bsans|\\bne contient pas de?|\\bsenza|\\bnon contiene|\\bsem|\\bn[aã]o cont[eé]m|không chứa|không có|khong chua|khong co|ไม่มี|ปราศจาก|ไม่ผสม)';
 // 바로 앞에 붙은 것만 보는 말(「Non-GMO, melatonin」처럼 뒤 성분까지 지우지 않게 줄 전체에는 안 씀)
 // 12/09 시험지 3: 중국어는 없다는 말이 앞에 붙음(「本品不含褪黑素、西地那非,未添加西布曲明」)
 const NEG_ZH = '(?:不含有?|未添加|不添加|无添加|無添加|零添加|未检出|未檢出|未使用|不使用)';
@@ -193,13 +195,22 @@ const NOT_TAIL_ZH = /^(?:[、和及与](?:(?![和及与])[一-鿿a-z0-9 \t-]){1,
 const NOT_LIST = new RegExp(NEG + '[ \\t]*:?[ \\t]+((?:[^.;\\n\\d]|\\d+(?![\\d.,]*[ \\t]*(?:mg|mcg|µg|μg|g|iu|ml|%)(?![a-z])))' + '{0,80})$');
 // 우리말·일본어는 이름을 늘어놓고 맨 뒤에 없다는 말을 붙임(「メラトニン・ヨヒンベ不使用」「멜라토닌, 실데나필, 타다라필 불검출」)
 // 가운뎃점·빗금·「및」으로 이은 것은 무첨가류 모두, 쉼표로 이은 것은 「불검출」(시험해서 안 나왔다는 말)일 때만(「멜라토닌, 테아닌, 설탕 무첨가」의 멜라토닌은 성분이라 남김)
-const NOT_TAIL = /^(?:[ \t]*(?:[・·\/&]|및|와|과|や|と)[ \t]*[^\s,、。.;:\d・·\/]{1,20}){1,8}[ \t]*(?:은|는|이|가|を|は|が)?[ \t]*(?:무첨가|미함유|미포함|불포함|무함유|미첨가|미사용|불검출|不使用|無添加|不含|フリー|含まれていません|含まない|free\b)/;
+const NOT_TAIL = /^(?:[ \t]*[(（][^)）\n\d]{0,20}[)）])?(?:[ \t]*(?:[・·\/&]|및|와|과|や|と)[ \t]*[^\s,、。.;:\d・·\/]{1,20}){1,8}[ \t]*(?:은|는|이|가|を|は|が)?[ \t]*(?:무첨가|미함유|미포함|불포함|무함유|미첨가|미사용|불검출|不使用|無添加|不含|フリー|含まれていません|含まない|free\b)/;
 // 12/09 시험지 4: 「senna and cascara free」「melatonin, valerian or kava free」처럼 영어로 이름을 and·or로 이은 뒤 free(사이에 숫자 없음, 마지막은 and·or·&로 이어져야 함)
 const NOT_TAIL_EN = /^(?:[ \t]*,[ \t]*[a-z][a-z' -]{1,24}?){0,4}[ \t]*,?[ \t]*(?:and|or|&)[ \t]+[a-z][a-z' -]{1,24}?[ \t-]*free\b(?![ \t-]*form)/;
 // 사이의 숫자는 가짓수를 세는 말일 때만 넘어감(「유사물질 54종 불검출」)
 const NOT_TAIL_TEST = /^(?:[^.。;\n\d]|\d+(?=[ \t]*(?:종|種|种|개|가지|항목|項目|项|items?|compounds?|substances?|analogu?es?|drugs?))){0,80}?(?:불검출|검출되지[ \t]*않|검출[ \t]*안[ \t]*됨|不検出|検出されず|検出せず|not detected|none detected)/;
 // 일본어는 없다는 말이 문장 끝에 옴(「シルデナフィル等の医薬品成分は含まれていません」), 이름을 「、」로 늘어놓은 뒤에 와도 같음(사이에 함량 숫자가 없을 때만)
-const NOT_TAIL_JA = /^(?:[、・][^。、,\n\d]{1,20}){0,6}[^。、,\n\d]{0,30}?(?:含まれていません|含まれておりません|含みません|含まない|使用していません|使用しておりません|配合していません|入っていません)/;
+const NOT_TAIL_JA = /^(?:[、・][^。、,\n\d]{1,20}){0,6}[^。、,\n\d]{0,30}?(?:含まれていません|含まれておりません|含みません|含まない|使用していません|使用しておりません|配合していません|配合しておりません|入っていません|入っておりません)/;
+// 12/09 시험지 5~7: 없다는 글이 줄을 넘어감(「…シブトラミンは⏎一切使用しておりません」「不含西布曲明、酚酞、⏎西地那非」「센나, 카스카라 사그라다는⏎사용하지 않았으며」)
+// → 조사나 늘어놓는 쉼표로 끝난 줄은 다음 줄과 이어서 한 번 더 봄(이은 글은 없다는 말을 찾을 때만 씀)
+const JOIN_LINE = /((?<![ぁ-ん])[はをがも]|[은는이가을를도、,，和及与或])[ \t　]*\r?\n[ \t　]*(?![※＊*•\-–【\[［(（〈<\d①-⑳])/g;
+const HAS_JOIN = /(?:(?<![ぁ-ん])[はをがも]|[은는이가을를도、,，和及与或])[ \t　]*\r?\n/;
+// 우리말 문장 꼴(「멜라토닌과 센나를 사용하지 않습니다」「센나, 카스카라 사그라다는 사용하지 않았으며」): 사이에 늘어놓은 이름이 모두 차단 사유 성분 이름일 때만
+//   (「멜라토닌, 테아닌 / 합성보존료는 사용하지 않았습니다」의 멜라토닌은 성분이라 남김)
+const NOT_TAIL_KOV = /^((?:[ \t]*(?:[,、・·\/&]|및|와|과)[ \t]*[^\s,、。.;:\d・·\/]{1,20}(?:[ \t]+[^\s,、。.;:\d・·\/]{1,20})?){1,8}?)[ \t]*(?:일절|전혀|일체)?[ \t]*(?:(?:들어[ \t]*있|넣|쓰|사용하|첨가하|함유하|포함하)지[ \t]*않)/;
+// 시험성적서의 두 나라 말 줄(「西地那非 sildenafil .......... 未检出」): 이름 뒤에 다른 말 이름 하나둘이 낀 뒤 「검출 안 됨」
+const NOT_AFTER_ALIAS = /^(?:[ \t]*[\/(（]?[ \t]*[a-z一-鿿ぁ-ヿ가-힣-]{2,30}[)）]?){1,2}[ \t]*[:：]?[ \t]*(?:未检出|未檢出|불검출|不検出|not[ \t]+detected|n\.[ \t]?[dn]\.(?![a-z])|nicht[ \t]+nachweisbar|no[ \t]+detectad[oa])/;
 // 우리말·일본어는 없다는 말이 뒤에 옴(「멜라토닌을 넣지 않은」「メラトニンは含まれていません」)
 // 이름과 없다는 말 사이에 「추출물」「분말」 같은 꼴 말이 끼어도 같음(「카바 추출물 무첨가」)
 const FORM_KO = '(?:[ \\t]*(?:추출물|추출분말|추출액|추출|분말|가루|뿌리|잎|오일|성분|나무|열매|껍질|씨앗|줄기|젤라틴|콜라겐|エキス末|エキス|抽出物)){0,2}';
@@ -207,7 +218,7 @@ const NOT_AFTER_KO = new RegExp('^' + FORM_KO + /[ \t]*(?:\([^)]{0,20}\))?[ \t]*
 // 함량이 0으로 적힌 것(「Melatonin: 0 mg」「멜라토닌 0mg」), 0.5 mg은 아님
 // 12/09 시험지 4: 표 모양 성분표는 이름과 함량 사이가 멀고(「Yohimbine HCl          0 mg」, 점선) 염 이름·괄호가 낌, 시험성적서는 「ND」「<LOQ」로 적음
 // → 긴 띄어쓰기·점선은 skip에서 한 칸으로 줄인 뒤 봄
-const ZERO_AFTER = /^(?:[ \t]*(?:hcl|hydrochloride|hbr|citrate|extract|powder|isolate|root|leaf|bark|\([^)\n]{0,40}\))){0,3}[ \t]*[:：]?[ \t]*\(?[ \t]*(?:0(?:\.0+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|%|밀리그램|毫克|微克|克|ミリグラム)(?![a-z])|none\b|nd\b|n\.d\.?(?![a-z])|not[ \t]+detected|<[ \t]*lo[qd]\b)/;
+const ZERO_AFTER = /^(?:[ \t]*(?:함량(?:은|는|이)?|含量[为為]?|含有量は?|hcl|hydrochloride|hbr|citrate|extract|powder|isolate|root|leaf|bark|\([^)\n]{0,40}\))){0,3}[ \t]*[:：]?[ \t]*\(?[ \t]*(?:0(?:\.0+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|%|밀리그램|毫克|微克|克|ミリグラム)(?![a-z])|none\b|nd\b|n\.d\.?(?![a-z])|n\.[ \t]?n\.(?![a-z])|not[ \t]+detected|nicht[ \t]+nachweisbar|no[ \t]+detectad[oa]|non[ \t]+rilevat[oa]|non[ \t]+d[ée]tect[ée]e?|해당[ \t]*(?:사항[ \t]*)?없음|該当なし|<[ \t]*lo[qd]\b)/;
 // 성분이 아니라 효능 글에 나온 이름(「supports healthy testosterone levels」「natural source of melatonin」)도 뺌
 const CLAIM_BEFORE = /(?:supports|promotes|boosts|maintains|(?:works?|acts?|feels?)[ \t]+like|unlike|instead of|substitute for|replacement for|(?:support|promote|boost|maintain)[ \t]+(?:healthy|natural|normal|your|the)|naturally occurring|natural source of|production of|levels of|alternative to)[ \t]+(?:[a-z'-]+[ \t]+){0,4}$/;
 const CLAIM_AFTER = /^[ \t]*(?:production|levels?|synthesis|booster|alternative|rhythm|cycle|release|secretion)/;
@@ -345,14 +356,20 @@ export function checkImportIngredients(a) {
   const hits = [], soft = [], cov = [];
   // 없다는 말·효능 글에 나온 이름은 뺌, 뒤에 함량이 붙어 있으면 「No artificial colors Melatonin 5 mg」처럼 앞의 없다는 말과 상관없는 성분 줄
   const skip = (i, j) => { cov.push([i, j]); return skip0(i, j); };
-  const skip0 = (i, j) => {
+  const skip0 = (i, j, joined) => {
     // 표 모양의 긴 띄어쓰기와 점선(「CBD ......... 0 mg」)은 한 칸으로 줄여서 봄
-    const far = t.slice(j, j + 260).replace(/-[ \t]*\r?\n[ \t]*/g, '-').replace(/[ \t]*[.…·]{3,}[ \t]*|[ \t]{2,}/g, ' ');
-    const pre = t.slice(Math.max(0, i - 100), i), post = far.slice(0, 60);
+    const jl = (x) => (joined ? x.replace(JOIN_LINE, '$1 ') : x);
+    const far = jl(t.slice(j, j + 260)).replace(/-[ \t]*\r?\n[ \t]*/g, '-').replace(/[ \t]*[.…·]{3,}[ \t]*|[ \t　]{2,}/g, ' ');
+    const pre = jl(t.slice(Math.max(0, i - 100), i)), post = far.slice(0, 60);
+    const kovOk = () => { const k = NOT_TAIL_KOV.exec(post); return !!k && k[1].split(/[,、・·\/&]|및|(?:와|과)(?=[ \t])/).filter((x) => x.trim()).every((x) => anyGroup(x)); };
+    if (joined) return NOT_AFTER_KO.test(post) || ((NOT_LIST_ZH.test(pre) || NOT_TAIL.test(post) || NOT_TAIL_JA.test(post) || NOT_TAIL_ZH.test(post) || kovOk()) && !DOSE_AFTER.test(post));
     if (ZERO_AFTER.test(post) || NOT_BEFORE.test(pre) || NOT_AFTER.test(post) || NOT_AFTER_KO.test(post)) return true;
     const dose = DOSE_AFTER.test(post);
     const nlm = NOT_LIST.exec(pre);
     if (((nlm && anyGroup(nlm[1])) || NOT_LIST_ZH.test(pre) || NOT_TAIL.test(post) || NOT_TAIL_EN.test(post) || NOT_TAIL_JA.test(post) || NOT_TAIL_ZH.test(post) || NOT_TAIL_TEST.test(far.slice(0, 100))) && !dose) return true;
+    if (NOT_AFTER_ALIAS.test(post)) return true;
+    if (!dose && kovOk()) return true;
+    if (HAS_JOIN.test(t.slice(Math.max(0, i - 100), j + 260)) && skip0(i, j, true)) return true;
     return (CLAIM_BEFORE.test(pre) || CLAIM_AFTER.test(post)) && !dose;
   };
   const txt = same ? src : t;
