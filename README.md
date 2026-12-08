@@ -14,7 +14,7 @@
 ## 띄우기
 - `docker build -t family-check-mcp . && docker run -p 8000:8000 family-check-mcp`
 - 바깥 꾸러미 없이 Node 22 기본 기능만 씀, 포트는 `PORT`(없으면 8000)
-- 실행 이미지에는 npm·yarn이 없음(취약점 검사 대상이 되는 꾸러미를 빼려고 지운 뒤 한 겹으로 다시 담음)
+- 실행 이미지에는 npm·yarn이 없음(깨끗한 alpine 위에 node 실행 파일과 C++ 라이브러리만 올림, 취약점 검사 Trivy 치명·높음 0건)
 
 ## 환경 변수(열쇠는 시크릿으로)
 - `FOOD_KEY` 식품안전나라, `DATA_KEY` 공공데이터포털, `SAFETYDATA_KEY` 재난안전데이터공유플랫폼, `CLAUDE_API_KEY` 출처 찾기
