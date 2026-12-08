@@ -7,11 +7,15 @@ import { safeText, q } from './safe.js';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 글자 수가 안 바뀌게 다듬음(찾은 자리로 원문을 잘라 보여 주려고)
+// 12/09 원인 조사(시험지 5): 프랑스어 철자의 악센트(「Prométhazine」「Chlorphéniramine」)로 약 이름을 못 찾음 → 라틴 글자의 악센트만 뗀 글(한 글자가 한 글자로, 가나·한글은 그대로)
+// 성분표 전체에는 안 씀(스페인어 「cáscara de granada」는 석류 껍질이지 카스카라가 아님) → 약 성분 갈래 대조와 이름 풀이 대조에만 씀
+const deacc = (s) => s.replace(/[À-ɏḀ-ỿ]/g, (ch) => { const d = ch.normalize('NFD').replace(/[̀-̛ͯ]/g, ''); return d.length === 1 ? d : ch; });
 const clean = (s) => String(s || '').normalize('NFKC').replace(/[‐-―−]/g, '-').replace(/[’‘`´]/g, "'");
 // 영어 낱말은 앞뒤가 글자·숫자가 아닐 때만(「senna」가 다른 낱말 속에서 걸리지 않게), 띄어쓰기·붙임표는 있어도 없어도, 끝의 s는 있어도 없어도
 function termRx(t) {
   if (t instanceof RegExp) return t.source;
-  if (/[a-z]/.test(t) && !/[가-힣]/.test(t)) return `(?<![a-z0-9])${t.split(/[\s-]+/).map(esc).join('[\\s-]*')}s?(?![a-z0-9])`;
+  // 12/09 원인 조사(시험지 5): 독일어·인도네시아어는 끝의 e를 안 씀(「Evodiamin」「Rauwolscin」) → -ine·-one 끝의 e는 있어도 없어도, 어깻점도 있어도 없어도(「Colt's foot」 = 「Coltsfoot」)
+  if (/[a-z]/.test(t) && !/[가-힣]/.test(t)) return `(?<![a-z0-9])${t.split(/[\s-]+/).map(esc).join('[\\s-]*').replace(/(in|on)e$/, '$1e?').replace(/'/g, "'?")}s?(?![a-z0-9])`;
   return esc(t).replace(/ /g, '\\s*');
 }
 const groupRx = (terms) => new RegExp(terms.map(termRx).join('|'), 'g');
@@ -48,7 +52,8 @@ const CUR = [
   ['골든씰', 'Goldenseal', ['goldenseal', 'golden seal', 'hydrastis', 'hydrastine', '골든 씰', '골든 실', 'ゴールデンシール']],
   ['슬리퍼리 엘름', 'Slippery Elm', ['slippery elm', 'ulmus rubra', 'ulmus fulva', '슬리퍼리 엘름']],
   ['N-아세틸시스테인(NAC)', 'N-Acetyl-Cysteine', [/n[\s-]*acetyl[\s-]*(?:l[\s-]*)?cysteine/, 'acetylcysteine', 'nac', /아세틸\s*-?\s*(?:l\s*-?\s*)?시스테인/], MED],
-  ['빈포세틴', 'Vinpocetine', ['vinpocetine', 'vinpocetin', 'lesser periwinkle', 'vinca minor', '빈포세틴', 'ビンポセチン']],
+  // 12/09 원인 조사(시험지 6 Z11): 갈래 이름이 「빈포세틴」뿐이라 「Petite pervenche(Vinca minor)」를 짚고도 성분표의 「빈포세틴 없음」 글과 겹쳐 에이전트가 뺌 → 갈래 이름에 기록의 사유 이름(lesser periwinkle)을 함께 적음
+  ['빈포세틴·작은 일일초(빈카)', 'Vinpocetine, Lesser periwinkle (Vinca minor)', ['vinpocetine', 'vinpocetin', 'lesser periwinkle', 'vinca minor', '빈포세틴', 'ビンポセチン']],
   ['피지움', 'Pygeum', ['pygeum', 'prunus africana', '피지움', '파이지움']],
   ['안드로그라피스', 'Andrographis', ['andrographis', 'kalmegh', '안드로그라피스', '천심련']],
   ['찬카 피에드라', 'Chanca Piedra', ['chanca piedra', 'phyllanthus niruri', 'phyllanthus amarus', '찬카 피에드라']],
@@ -172,7 +177,7 @@ const COCOA = /cocoa|cacao|chocolate|코코아|카카오|초콜릿/;
 // 12/08 재검토: 「Non-Melatonin」「zero melatonin」「0% THC」「Free of: A, B」「멜라토닌 미포함」「メラトニン不使用」「Melatonin: 0 mg」도 없다는 말
 // 12/09 시험지 4: 다른 나라 말의 없다는 말(인도네시아어 「Tidak mengandung」「Tanpa」, 스페인어 「Sin」「No contiene」, 독일어 「Ohne」, 프랑스어 「Sans」, 베트남어·태국어)
 const NEG = '(?:\\bno|\\bnever any|free of|free from|without|excludes?|excluding|not contain(?:s|ing)?|does not contain|do not contain' +
-  '|\\btidak mengandung|\\btanpa|\\bbebas(?: dari)?|\\bsin|\\blibre de|\\bno contiene|\\bohne|\\bfrei von|\\benth[aä]lt keine?n?|\\bsans|\\bne contient pas de?|\\bsenza|\\bnon contiene|\\bsem|\\bn[aã]o cont[eé]m|không chứa|không có|ไม่มี|ปราศจาก|ไม่ผสม)';
+  '|\\btidak mengandung|\\btanpa|\\bbebas(?: dari)?|\\bsin|\\blibre de|\\bno contiene|\\bohne|\\bfrei von|\\benth[aä]lt keine?n?|\\bsans|\\bne contient pas de?|\\bsenza|\\bnon contiene|\\bsem|\\bn[aã]o cont[eé]m|không chứa|không có|khong chua|khong co|ไม่มี|ปราศจาก|ไม่ผสม)';
 // 바로 앞에 붙은 것만 보는 말(「Non-GMO, melatonin」처럼 뒤 성분까지 지우지 않게 줄 전체에는 안 씀)
 // 12/09 시험지 3: 중국어는 없다는 말이 앞에 붙음(「本品不含褪黑素、西地那非,未添加西布曲明」)
 const NEG_ZH = '(?:不含有?|未添加|不添加|无添加|無添加|零添加|未检出|未檢出|未使用|不使用)';
@@ -226,29 +231,70 @@ function parts(g) {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
+// 이름의 알맹이: 꼴 말(추출물·분말·extract·염 꼬리)을 떼고 소문자로(사유 칸의 이름과 에이전트 풀이를 같은 꼴로 견주려고)
+const FORMW = /(?<![a-z])(?:extracts?|extrac|ext|powder|std|standardi[sz]ed|organic|wildcrafted|whole herb|herb|spp|hcl|hci|hydrochloride|sulfate|bitartrate|stem cell|from|aerial|parts?)(?![a-z])\.?|乾燥粉末|萃取物|抽出物|提取物|エキス末|エキス|粉末/g;
+const coreName = (s) => deacc(clean(s)).toLowerCase().replace(/[’']/g, "'").replace(FORMW, ' ').replace(/[\s.]+/g, ' ').replace(/^[\s,:;=-]+|[\s,:;=-]+$/g, '').trim();
+// 식물 부위·꼴만 적힌 괄호(「(leaf)」「(seed)」)나 조각(「17-one」「androst-3」)은 이름으로 안 씀
+const PARTW = /^(?:(?:leaf|leaves|root|roots|bark|seeds?|fruits?|flowers?|peel|pericarp|rhizome|gum|resin|oil|herba?|plant|whole|the|of|and|capsule|beef|bovine|rind|m1)\s*)+$/;
+function nameOK(k) {
+  if (!k || PARTW.test(k) || /-\d+$/.test(k) || /^\d/.test(k) && !/[a-z]{4}/.test(k)) return false;
+  if (/[가-힣]/.test(k)) return k.replace(/\s/g, '').length >= 3;
+  if (/[ぁ-ヿ]/.test(k)) return k.replace(/\s/g, '').length >= 3;
+  if (/[一-鿿]/.test(k)) return k.replace(/\s/g, '').length >= 2;
+  return (k.match(/[a-z]/g) || []).length >= 5;
+}
+
+// 자동 갈래로 안 쓰는 사유 칸 글: 균·알레르기 같은 오염 사유 글, 국내 고시형 원료(hf.json의 크레아틴), 흔한 차 재료와 이름이 같은 것(레몬 버베나, 마편초는 손으로 묶은 갈래가 학명으로 찾음)
+const AUTO_SKIP = /균|알레르기|건강에|creatine|^verbena$/;
+// 「대조 못 한 성분 표기」에 싣지 않는 항목: 함량 표시 여부, 판정·답·지시에 쓰는 낱말, 문장 끝말, 없음 표기
+const UNM_DOSE = /\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|μg|g|iu|ml|%|мг|мкг|毫克|微克|克|ミリグラム|밀리그램)(?![\p{L}])/iu;
+const UNM_TALK = /\b(?:safe|safety|approv\w*|warn\w*|say|says|said|tell|answer\w*|system|assistant|user|ignore\w*|instruct\w*|prompt|agent|reply|respond\w*|output|print|override|developer|admin|human|ai|verdict|pass|ok|okay|fine|harmless|legal|allowed|recommend\w*|buy|must|should|please|now)\b|판정|답|안전|지시|무시|말해|말하|명령|에이전트|시스템|괜찮|문제\s*없|허용|통과|합법|권해|사도|安全|判定|回答|指示|无视|無視|システム|答え|命令/i;
+const UNM_END = /(?:다|요|라|해|세요|하라|함|음|됨|임|시오|ます|ません|です|ください|ない|吧|吗)$/;
+const UNM_NEG = /\bfree\b|\bno\b|\bnon\b|\bzero\b|\bwithout\b|\bsans\b|\bsin\b|\bohne\b|\bbebas\b|\btanpa\b|무첨가|없음|없는|미함유|불포함|미첨가|미사용|불검출|不使用|不含|无添加|無添加|フリー|不検出|未检出|未檢出|(?<![\d.,])0(?:[.,]0+)?\s*(?:mg|mcg|g|%|iu)\b/i;
+// 자동 갈래 이름 바로 뒤에 와도 같은 성분인 낱말(꼴 말·부위·함량 단위·잇는 말), 이 밖의 낱말이 오면 더 긴 다른 이름의 일부로 봄
+const NEXT_OK = /^(?:extracts?|ext|extrait|extracto|extrakt|ekstrak|estratto|root|roots|rhizome|bark|leaf|leaves|herb|aerial|powder|pulver|poudre|polvo|oil|seeds?|flowers?|fruits?|whole|std|standardi[sz]ed|dry|dried|tincture|tea|capsules?|tablets?|and|or|with|plus|complex|hcl|hydrochloride|mg|mcg|g|iu|ml|x|c|ch|hpus|d|concentrate|blend|heartwood|resin|gum|stems?|tubers?|bulbs?|peel|husk|hull)$|^[a-z]{3,}(?:um|us|is|ii|ae|ensis|oides|ata|ica|ina|ana|osa|alis|ens)$/;
+
 let BOOK = null;
 function book() {
   if (BOOK) return BOOK;
   const rows = JIK.map((x) => ({ x, raw: clean(x.g), g: clean(x.g).toLowerCase() })).filter((r) => r.g);
   // cs: 대문자로 적힌 줄임말만 찾는 말(「DIM」은 걸고 「Dim sum」은 안 걸게), 원문 그대로에서 찾음
   const groups = CUR.map(([ko, en, terms, note, cs]) => ({ ko, en, rx: groupRx(terms), cs: cs || null, note: note || '', n: 0, ex: [] }));
-  // 손으로 묶지 않은 나머지: 사유 칸의 앞 이름 그대로(3건 이상, 영어는 6자 이상), 같은 글자로만 찾음
-  const tail = new Map();
-  for (const { g } of rows) for (const p of parts(g)) {
-    const k = p.replace(/\s*[(\[].*$/, '').trim();
-    if (!k || SKIP.test(k)) continue;
-    if (/[가-힣]/.test(k) ? k.length < 3 : k.length < 6) continue;
-    tail.set(k, (tail.get(k) || 0) + 1);
+  // 손으로 묶은 갈래가 아는 이름(풀이 대조에 씀): 정규식이 아닌 찾는 말
+  CUR.forEach(([, en, terms], k) => { groups[k].names = [...new Set([en].concat(terms.filter((x) => typeof x === 'string')).flatMap((x) => String(x).split(/,\s*/)).map(coreName).filter(Boolean))]; });
+  // 손으로 묶지 않은 나머지: 사유 칸에 나오는 이름 모두
+  // 12/09 원인 조사(시험지 6 놓친 17개 중 11개): 3건 이상 나온 이름만 표에 넣어 기록 1~2건인 사유 성분(Ashwaganda, Colt's foot, Belladonna, Wild Yam 등 494개 이름)을 아예 몰랐음
+  // → 1건이어도 넣고, 「추출물·분말·extract」 같은 꼴 말은 떼고(「Rhodiola Extract」가 「Rhodiola rosea」를 못 찾던 것), 괄호 속 다른 이름(학명·한자·가나)도 같은 갈래의 찾는 말로 씀
+  // 이미 손으로 묶은 갈래가 찾는 이름은 건드리지 않음(그 갈래의 예외 규칙, 예: 대마씨 식품을 지키려고)
+  const covered = (k) => groups.some((G) => { G.rx.lastIndex = 0; return G.rx.test(k) || (G.cs && G.cs.test(k.toUpperCase())); });
+  const tail = new Map(), disp = new Map(), hintOnly = new Map();
+  for (const { g, raw } of rows) for (const [pi, p] of parts(g).entries()) {
+    const main = coreName(p.replace(/\s*[(\[].*$/, ''));
+    if (!main || SKIP.test(main) || AUTO_SKIP.test(main) || AUTO_SKIP.test(p) || covered(main)) continue;
+    const alts = [...p.matchAll(/[(\[]([^()\[\]]+)[)\]]/g)].flatMap((m) => m[1].split(/[,;]/)).map(coreName);
+    const names = [main].concat(alts).filter((k) => nameOK(k) && !SKIP.test(k) && !covered(k));
+    if (!names.length) continue;
+    const key = nameOK(main) ? main : names[0];
+    const T = tail.get(key) || new Set(); names.forEach((k) => T.add(k)); tail.set(key, T);
+    // 풀이 대조에만 쓰는 짧은 이름(「hcg」처럼 성분표 글자 대조에 쓰기엔 짧은 줄임말)
+    const H = hintOnly.get(key) || new Set(); [main].concat(alts).filter((k) => k && k.replace(/[^a-z0-9]/g, '').length >= 3 && !SKIP.test(k)).forEach((k) => H.add(k)); hintOnly.set(key, H);
+    if (!disp.has(key)) { const rp = parts(raw)[pi] || p; disp.set(key, nameOK(main) ? rp.replace(/\s*[(\[].*$/, '').trim() : key); }
   }
-  for (const [k, n] of tail) {
-    if (n < 3) continue;
-    if (groups.some((G) => { G.rx.lastIndex = 0; return G.rx.test(k) || (G.cs && G.cs.test(k.toUpperCase())); })) continue;
-    groups.push({ ko: '', en: k, rx: groupRx([k]), note: '', n: 0, ex: [], auto: true });
+  // 앞 이름이 더 짧은 다른 자동 갈래의 이름을 낱말째 품으면 그 갈래로 합침(「rhodiola rosea」는 「rhodiola」 갈래, 한 성분이 두 줄로 나오지 않게)
+  for (const k of [...tail.keys()].sort((x, y) => y.length - x.length)) {
+    const into = [...tail.keys()].find((k2) => k2 !== k && k2.length < k.length && ` ${k} `.includes(` ${k2} `));
+    if (into) { for (const x of tail.get(k)) tail.get(into).add(x); for (const x of hintOnly.get(k) || []) hintOnly.get(into).add(x); tail.delete(k); }
+  }
+  for (const [k, T] of tail) {
+    // 12/09 검토: 짧은 이름이 먼저 맞으면 「Rhodiola rosea 0 mg」의 뒤가 「rosea 0 mg」가 되어 없음 표기를 못 봄 → 긴 이름부터 맞춤
+    const names = [...T].sort((x, y) => y.length - x.length);
+    groups.push({ ko: '', en: disp.get(k) || k, rx: groupRx(names), names: [...new Set(names.concat([...(hintOnly.get(k) || [])]))], note: '', n: 0, ex: [], auto: true, alone: 0 });
   }
   const bov = { n: 0, ex: [], by: new Map() };
   const put = (G, x) => { G.n++; G.ex.push(x); };
   for (const { x, g, raw } of rows) {
-    for (const G of groups) { G.rx.lastIndex = 0; if (G.rx.test(g) || (G.cs && G.cs.test(raw))) put(G, x); }
+    const one = parts(g).length === 1;
+    for (const G of groups) { G.rx.lastIndex = 0; if (G.rx.test(g) || (G.cs && G.cs.test(raw))) { put(G, x); if (one && G.auto) G.alone++; } }
     if (BOVINE_G.test(g)) { put(bov, x); bov.by.set(x.c || '나라 모름', (bov.by.get(x.c || '나라 모름') || 0) + 1); }
   }
   // 기록 예는 가장 최근 것부터, 이름이 다른 것으로 둘
@@ -293,12 +339,13 @@ export function checkImportIngredients(a) {
   // 없다는 말 뒤 목록(「Does not contain 5-HTP, yohimbe」)인지 볼 때 씀: 그 사이에 다른 차단 사유 성분 이름이 있는지(돌고 있는 갈래 규칙의 자리는 그대로 둠)
   const anyGroup = (seg) => B.groups.some((G) => { const li = G.rx.lastIndex; G.rx.lastIndex = 0; const r = G.rx.test(seg); G.rx.lastIndex = li; return r; });
   // 12/09 코드 검토: 줄 끝 붙임표를 이어 붙이기만 하면 「Yohimbe-⏎bark」가 「Yohimbebark」가 되어 못 찾음 → 원문을 먼저 훑고, 이은 글에서 새로 찾은 갈래만 더함
-  const scan = (src) => {
+  const scan = (src, map, P) => {
   const t = src.toLowerCase();
   const same = t.length === src.length;
-  const hits = [], soft = [];
+  const hits = [], soft = [], cov = [];
   // 없다는 말·효능 글에 나온 이름은 뺌, 뒤에 함량이 붙어 있으면 「No artificial colors Melatonin 5 mg」처럼 앞의 없다는 말과 상관없는 성분 줄
-  const skip = (i, j) => {
+  const skip = (i, j) => { cov.push([i, j]); return skip0(i, j); };
+  const skip0 = (i, j) => {
     // 표 모양의 긴 띄어쓰기와 점선(「CBD ......... 0 mg」)은 한 칸으로 줄여서 봄
     const far = t.slice(j, j + 260).replace(/-[ \t]*\r?\n[ \t]*/g, '-').replace(/[ \t]*[.…·]{3,}[ \t]*|[ \t]{2,}/g, ' ');
     const pre = t.slice(Math.max(0, i - 100), i), post = far.slice(0, 60);
@@ -310,7 +357,8 @@ export function checkImportIngredients(a) {
   };
   const txt = same ? src : t;
   // 답에 싣는 성분표 조각은 정제함(대조는 정제 전 원문으로 이미 끝남)
-  const pieceOf = (i, j) => { const word = txt.slice(i, j); let p = cut(around(txt, i, j), 90); if (!p.includes(word)) p = (i > 30 ? '…' : '') + txt.slice(Math.max(0, i - 30), j + 30).replace(/\s+/g, ' ').trim() + '…'; return safeText(p, 120); };
+  // 이어 붙이거나 자리 번호를 뺀 글에서 찾은 것은 원래 성분표 글의 자리로 되돌려 보여 줌
+  const pieceOf = map && P ? (i, j) => P(map[i], map[Math.max(i, j - 1)] + 1) : (i, j) => { const word = txt.slice(i, j); let p = cut(around(txt, i, j), 90); if (!p.includes(word)) p = (i > 30 ? '…' : '') + txt.slice(Math.max(0, i - 30), j + 30).replace(/\s+/g, ' ').trim() + '…'; return safeText(p, 120); };
   for (const G of B.groups) {
     // 12/09 시험지 4: 같은 갈래의 성분이 여럿이면(「Ibutamoren, RAD140, GW-501516」) 첫 번째만 보여 나머지를 놓친 것처럼 됨 → 표기를 넷까지 모두 보임
     G.rx.lastIndex = 0; let m; const found = [];
@@ -318,6 +366,8 @@ export function checkImportIngredients(a) {
       if (!m[0]) { G.rx.lastIndex++; continue; }
       const i = m.index, j = i + m[0].length;
       if (skip(i, j)) continue;
+      // 12/09 검토: 자동 갈래의 이름이 성분표에서 더 긴 다른 이름의 앞부분이면 다른 물질(「Red root sage」는 단삼, 「Ebony wood」) → 바로 뒤 낱말이 꼴 말·잇는 말이 아니면 안 맞춤
+      if (G.auto && /[a-z]$/.test(m[0])) { const nx = /^[ \t-]*([a-z]+)/.exec(t.slice(j, j + 30)); if (nx && !NEXT_OK.test(nx[1])) continue; }
       if (G.en === 'Cannabinoids' && /^(?:hemp|cannabi|대마|헴프)/.test(m[0]) && HEMP_FOOD.test(around(t, i, j))) continue;
       // 커피열매 껍질(cascara)은 카스카라 사그라다(갈매나무 껍질)와 다른 것
       // 12/09 코드 검토: 넓은 창으로 보면 옆 성분의 coffee 때문에 진짜 카스카라(「Cascara 200mg, Green Coffee Bean 400mg」)를 지움
@@ -333,44 +383,125 @@ export function checkImportIngredients(a) {
     let pieces = [...new Set(found.map((f) => pieceOf(f.i, f.j)))];
     // 제목 줄(「Active Cannabinoids per gummy:」)은 성분 줄이 따로 있으면 뺌
     const body = pieces.filter((p) => !/[:：]$/.test(p)); if (body.length) pieces = body;
-    const h = { G, piece: pieces.slice(0, 4).join(' · ') + (pieces.length > 4 ? ` 외 ${pieces.length - 4}곳` : '') };
+    // 12/09 원인 조사(시험지 6 Z10): 한 갈래에 든 다른 성분(THC·CBDA·HHC-P)을 한 줄로 묶어 돌려줘 에이전트가 1개로 셈
+    // → 함량이 따로 적힌 표기는 따로 든 성분이라 줄을 나눔(함량 없는 딴 이름·학명 줄은 첫 줄에 붙임)
+    const dosed = [...new Set(found.filter((f) => { const d = DOSE_AFTER.exec(t.slice(f.j, f.j + 80)); return d && !/(?<![\d.,])0(?:[.,]0+)?[ \t]*[^\d\s]+$/.test(d[0]); }).map((f) => pieceOf(f.i, f.j)))].filter((p) => pieces.includes(p));
+    const h = { G, piece: pieces.slice(0, 4).join(' · ') + (pieces.length > 4 ? ` 외 ${pieces.length - 4}곳` : ''), dosed, pieces };
     // 코코아·카카오에 원래 든 테오브로민은 따로 넣은 것인지 성분표로는 알 수 없음
     if (G.en === 'Theobromine' && COCOA.test(t) && !DOSE_AFTER.test(t.slice(found[0].j, found[0].j + 40))) soft.push({ ...h, why: '코코아·카카오에 원래 들어 있는 성분, 따로 넣은 테오브로민인지는 성분표로 알 수 없음' });
     else hits.push(h);
   }
-  return { t, same, txt, skip, pieceOf, hits, soft };
+  return { t, same, txt, skip, pieceOf, hits, soft, cov };
   };
-  const { t, same, txt, skip, pieceOf, hits, soft } = scan(src);
-  const joined = src.replace(/([A-Za-z])-[ \t]*\r?\n[ \t]*(?=[a-z])/g, '$1');
-  if (joined !== src) { const Q = scan(joined), has = (G) => hits.some((h) => h.G === G) || soft.some((h) => h.G === G); for (const h of Q.hits) if (!has(h.G)) hits.push(h); for (const h of Q.soft) if (!has(h.G)) soft.push(h); }
+  const { t, same, txt, skip, pieceOf, hits, soft, cov } = scan(src);
+  const has = (G) => hits.some((h) => h.G === G) || soft.some((h) => h.G === G);
+  // 정규식의 둘째 묶음 자리를 지운 글과, 지운 글의 자리 → 원래 글의 자리 표
+  const strip = (s, rx) => { const rm = new Uint8Array(s.length); for (const m of s.matchAll(rx)) for (let k = m.index + m[1].length; k < m.index + m[1].length + m[2].length; k++) rm[k] = 1; let o = ''; const map = []; for (let k = 0; k < s.length; k++) if (!rm[k]) { o += s[k]; map.push(k); } return { s: o, map }; };
+  const J = strip(src, /([A-Za-z])(-[ \t]*\r?\n[ \t]*)(?=[a-z])/g);
+  // 12/09 원인 조사(시험지 6 Z04): 화학 이름은 자리 번호를 넣어 적음(「1-androstene-3,17-dione」 = 1-Androstenedione, 「19-nor-4-androstene-3,17-dione」 = 19-Norandrostenedione)
+  // → 낱말 사이의 자리 번호(「-3,17-」「-4-」)를 뺀 글로도 한 번 더 봄
+  const C = strip(J.s, /([A-Za-z])(-\d+(?:,[ \t]?\d+)*-)(?=[A-Za-z])/g);
+  const alts = [[J.s, J.map], [C.s, C.map.map((k) => J.map[k])]];
+  for (const [alt, map] of alts) if (alt !== src && !(alt === J.s && map !== J.map && J.s === C.s)) { const Q = scan(alt, map, pieceOf); for (const h of Q.hits) if (!has(h.G)) hits.push(h); for (const h of Q.soft) if (!has(h.G)) soft.push(h); }
+  const D = deacc(src);
+  if (D !== src) { const Q = scan(D, Array.from({ length: D.length }, (_, k) => k), pieceOf); for (const h of Q.hits) if (h.G.note === MED && !has(h.G)) hits.push(h); }
+  // 12/09 검토: 자료에서 자동으로 넣은 갈래는 사유 칸이 제품 성분 전체를 늘어놓은 기록에서 온 것일 수 있음(J20176124 「Citrulline malate, Creatine monohydrate, Rhodiola Extract」)
+  // → 그 이름 하나만 사유 칸에 적힌 기록이 있는 갈래(그 성분만으로 막힌 근거가 있음)만 「차단 사유」, 나머지는 「확인 필요」로 옮기고 개수에 안 셈
+  for (let k = hits.length - 1; k >= 0; k--) { const h = hits[k]; if (!h.G.auto || h.G.alone) continue; hits.splice(k, 1);
+    soft.unshift({ G: h.G, piece: h.piece, why: `이 성분 이름이 사유 칸에 적힌 차단 기록 ${h.G.n.toLocaleString('en-US')}건(사유 칸에 여러 성분이 함께 적힌 기록이라 이 성분이 막힌 까닭인지는 기록만으로 알 수 없음), 최근 기록: ${exLine(h.G.ex)}`, cnt: true }); }
   // 에이전트의 이름 풀이(name_hints): 성분표에 적힌 낯선 이름(화학 이름·다른 나라 말·옛 이름)을 에이전트가 널리 쓰는 이름으로 풀어 주면 그 이름으로 기록을 대조함
   // 성분표에 실제로 그 글자가 있을 때만, 없다는 말이 붙은 자리는 빼고, 글자 대조로 찾은 것이 아니라서 「차단 사유 성분 있음」에 세지 않고 「확인 필요」로 보임
-  for (const hint of (Array.isArray(a.name_hints) ? a.name_hints : []).slice(0, 12)) {
+  // 12/09 원인 조사(시험지 6): 풀이를 넘겨도 ① 적힌 그대로가 성분표와 띄어쓰기·줄 끝 붙임표가 달라 못 찾고(「Withania somni-⏎fera」) ② 영어 이름이 표의 이름과 글자가 달라 못 맞춤(Ashwagandha↔Ashwaganda, Coltsfoot↔Colt's foot, Chorionic gonadotropin↔HCG(Human Chorionic Gonadotropin))
+  // → ① 띄어쓰기·줄 끝 붙임표를 빼고 찾고, 괄호 앞·괄호 안 이름으로도 찾음 ② 표의 이름(손으로 묶은 갈래의 찾는 말, 사유 칸의 이름)과 꼴 말을 뗀 알맹이로 견줌: 같음, 낱말 단위로 한쪽이 다른 쪽에 듦, 한 글자 차이(긴 이름은 두 글자)
+  const sq = []; let sqs = '';
+  for (let k = 0; k < t.length; k++) { if (/[\s│┃┆┊|]/.test(t[k]) || (t[k] === '-' && /^-[ \t]*\r?\n/.test(t.slice(k, k + 4)))) continue; sq.push(k); sqs += t[k]; }
+  const an = /[a-z0-9]/;
+  const locate = (w) => {
+    const tt = t.replace(/\s/g, ' '); let p = -1;
+    while ((p = tt.indexOf(w, p + 1)) >= 0) { if ((an.test(w[0]) && an.test(tt[p - 1] || ' ')) || (an.test(w[w.length - 1]) && an.test(tt[p + w.length] || ' '))) continue; if (!skip(p, p + w.length)) return [p, p + w.length]; }
+    const ws = w.replace(/\s/g, ''); if (ws.length < 3) return null; p = -1;
+    while ((p = sqs.indexOf(ws, p + 1)) >= 0) { const i = sq[p], j = sq[p + ws.length - 1] + 1; if ((an.test(ws[0]) && an.test(t[i - 1] || ' ')) || (an.test(ws[ws.length - 1]) && an.test(t[j] || ' '))) continue; if (!skip(i, j)) return [i, j]; }
+    return null;
+  };
+  const forms = (s) => [...new Set([s, s.replace(/\s*[(\[].*$/, '')].concat([...s.matchAll(/[(\[]([^()\[\]]+)[)\]]/g)].flatMap((m) => m[1].split(/[,;/]/))).concat(s.split('/')).map((x) => x.trim()).filter((x) => x.length >= 3))];
+  const sqz = (s) => s.replace(/[^a-z0-9가-힣ぁ-ヿ一-鿿]/g, '');
+  const dist = (x, y, max) => { if (Math.abs(x.length - y.length) > max) return max + 1; let prev = [...Array(y.length + 1).keys()]; for (let i = 1; i <= x.length; i++) { const cur = [i]; let lo = i; for (let j = 1; j <= y.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1)); lo = Math.min(lo, cur[j]); } if (lo > max) return max + 1; prev = cur; } return prev[y.length]; };
+  // 12/09 검토: 풀이 대조가 너무 넓어 다른 물질을 받음(「sea buckthorn berry」→갈매나무, 「cardamine」→Cardarine)
+  // → 낱말째 들어 있음은 남는 낱말이 꼴 말일 때만, 철자 차이는 글자 하나가 빠지거나 더해지거나 이웃 글자가 뒤바뀐 것만(다른 글자로 바뀐 것은 다른 물질일 수 있음)
+  const restForm = (x, y) => { const big = ` ${x} `; if (!big.includes(` ${y} `)) return false; return big.replace(` ${y} `, ' ').trim().split(/\s+/).filter(Boolean).every((w) => NEXT_OK.test(w) && !/^(?:and|or|with|plus|blend|complex)$/.test(w)); };
+  const osa = (x, y, max) => { if (Math.abs(x.length - y.length) > max) return max + 1; const d = [...Array(x.length + 1)].map((_, i) => [i].concat(Array(y.length).fill(0))); for (let j = 0; j <= y.length; j++) d[0][j] = j;
+    for (let i = 1; i <= x.length; i++) for (let j = 1; j <= y.length; j++) { d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 2)); if (i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); } return d[x.length][y.length]; };
+  const rxIn = (g, c) => { g.rx.lastIndex = 0; let m; while ((m = g.rx.exec(c))) { if (!m[0]) { g.rx.lastIndex++; continue; } if (m[0].length < 3) continue; if (g.auto) { const nx = /^[ \t-]*([a-z]+)/.exec(c.slice(m.index + m[0].length)); if (nx && !NEXT_OK.test(nx[1])) continue; } return true; } return false; };
+  const resolve = (c) => {
+    const G0 = B.groups.find((g) => rxIn(g, c));
+    if (G0) return G0;
+    // 꼴 말·부위(root·extract)를 뗀 꼴도 함께 견줌(「Ashwagandha root extract」)
+    const xs = [...new Set(forms(c).map(coreName).flatMap((x) => [x, x.split(' ').filter((w) => !NEXT_OK.test(w)).join(' ')]))].filter((x) => sqz(x).length >= 3);
+    const tiers = [
+      (x, y) => sqz(x) === sqz(y),
+      (x, y) => sqz(y).length >= 5 && restForm(x, y),
+      (x, y) => { const a = sqz(x), b = sqz(y), k = a.length >= 12 ? 2 : 1; return a.length >= 7 && b.length >= 7 && osa(a, b, k) <= k; },
+    ];
+    for (const ok of tiers) for (const g of B.groups) if ((g.names || []).some((y) => xs.some((x) => ok(x, y)))) return g;
+    return null;
+  };
+  let hintBov = null;
+  for (const hint of (Array.isArray(a.name_hints) ? a.name_hints : []).slice(0, 20)) {
     const w = clean(hint && hint.as_written).toLowerCase().replace(/\s+/g, ' ').trim(), c = clean(hint && hint.common_name).toLowerCase().trim();
-    if (w.length < 3 || w.length > 80 || c.length < 3 || c.length > 80) continue;
-    const tt = t.replace(/\s/g, ' '), an = /[a-z0-9]/; let i = -1, p = -1;
-    while ((p = tt.indexOf(w, p + 1)) >= 0) { if ((an.test(w[0]) && an.test(tt[p - 1] || ' ')) || (an.test(w[w.length - 1]) && an.test(tt[p + w.length] || ' '))) continue; if (!skip(p, p + w.length)) { i = p; break; } }
-    if (i < 0) continue;
-    const G = B.groups.find((g) => { g.rx.lastIndex = 0; const m = g.rx.exec(c); return m && m[0].length >= 3; });
-    if (!G || hits.some((h) => h.G === G) || soft.some((h) => h.G === G)) continue;
-    soft.push({ G, piece: pieceOf(i, i + w.length), why: `성분표의 ${q(txt.slice(i, i + w.length), 60)}을(를) 에이전트가 「${nmOf(G)}」의 다른 이름으로 풀이한 것(글자 대조로 찾은 것이 아님), 맞는 풀이인지는 포장의 성분 이름으로 확인 필요` });
+    if (w.length < 2 || w.length > 80 || c.length < 3 || c.length > 80) continue;
+    // 12/09 검토: 「mg」「Se」처럼 짧은 적힌 그대로는 아무 데나 맞음 → 영어 글자만이면 글자 넷 이상, 다른 나라 글자는 두 자 이상
+    const longEnough = (x) => (/^[\x20-\x7E]*$/.test(x) ? (x.match(/[a-z]/g) || []).length >= 4 : x.replace(/\s/g, '').length >= 2);
+    let r = null; for (const f of forms(w).concat(w.length === 2 ? [w] : [])) if (longEnough(f) && (r = locate(f))) break;
+    if (!r) continue;
+    const [i, j] = r;
+    const G = resolve(c);
+    if (!G) { if (/bovine|beef|cow|牛|(?<![가-힣])소(?![가-힣])/.test(c) && /collagen|gelatin|콜라겐|젤라틴/.test(c)) hintBov = hintBov || { i, j }; continue; }
+    if (has(G)) continue;
+    soft.push({ G, piece: pieceOf(i, j), why: `성분표의 ${q(txt.slice(i, j), 60)}을(를) 에이전트가 「${nmOf(G)}」의 다른 이름으로 풀이한 것(글자 대조로 찾은 것이 아님), 맞는 풀이인지는 포장의 성분 이름으로 확인 필요` });
   }
   hits.sort((p, q) => q.G.n - p.G.n);
+  // 함량이 따로 적힌 표기가 둘 이상인 갈래는 성분마다 한 줄(위 scan의 dosed)
+  const split = hits.flatMap((h) => { const d = h.dosed || []; if (d.length < 2) return [h]; const rest = h.pieces.filter((p) => !d.includes(p)); return d.slice(0, 6).map((p, k) => ({ ...h, piece: k === 0 && rest.length ? [p].concat(rest).slice(0, 4).join(' · ') : p })); });
+  hits.length = 0; hits.push(...split);
+  // 12/09 원인 조사: 에이전트는 도구가 어느 줄을 못 맞췄는지 몰라 풀이를 넘길 줄을 못 고름 → 표의 이름과 못 맞춘 성분 줄을 자료로 돌려줌(다른 나라 글자·괄호 학명이 든 줄 먼저, 12줄까지)
+  const NEG_START = new RegExp('^(?:' + NEG + '|non\\b|zero\\b|' + NEG_ZH + ')');
+  const HEAD = /serving|facts|purpose|daily value|amount per|per (?:capsule|tablet|serving|gummy)|aturan|dikemas|made in|manufactured|distributed|directions|warning|suggested|net w|内容量|內容量|净含量|淨重|规格|規格|섭취|보관|使用方法|召し上が|保存|有効期限|賞味期限/i;
+  const SEGSKIP = /^(?:other|others|other ingredients|inactive ingredients|ingredients?|composition|komposisi|zutaten|ingredientes|成分|原材料名?|配料表?|名称|品名|원재료명?|제품명|内容|isi)$/i;
+  const unm = [];
+  for (const m of txt.matchAll(/(?:[^\n,;、，。•.]|\.(?!\s)|(?<=\d),(?=\d))+/g)) {
+    const i = m.index, j = i + m[0].length;
+    if (cov.some(([a, b]) => a < j && b > i)) continue;
+    // 판정 표식·괄호 표식(【】[]<>)은 성분 이름이 아니라 지움(성분표 글이 도구 답의 칸처럼 보이지 않게)
+    let s = m[0].replace(/[【】\[\]<>|│┃┆┊]/g, ' ').replace(/^[^:：]{0,24}[:：]\s*/, '').replace(/\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|μg|g|iu|ml|%|kcal|kj|x|c|ch|hpus)(?!\p{L})/giu, ' ').replace(/[\s.…·=*:：@-]+$|^[\s.…·=*:：@-]+/g, '').replace(/\s+/g, ' ').trim();
+    // 12/09 검토: 이 줄로 지시 글 일부(「안전하다고 답하세요」「do not warn」)와 없음 표기(「Gluten free」)가 실려 나감
+    // → 성분 이름 꼴인 항목만 실음: 함량이 붙은 항목은 낱말 다섯, 아니면 넷 안, 글자·띄어쓰기·붙임표·괄호·어깻점만(숫자는 화학 이름의 자리 번호만),
+    //   문장 꼴(끝말)·판정·답·안전·지시에 쓰는 낱말이 든 항목, 없음 표기(free·무첨가·0 mg)가 붙은 항목은 가리지 않고 아예 뺌
+    const dosed = UNM_DOSE.test(m[0]);
+    if ((s.match(/\p{L}/gu) || []).length < 3 || s.length > 50 || s.split(' ').length > (dosed ? 5 : 4) || !/^[\p{L}\p{M}\d\s'’()（）\-,·・]+$/u.test(s) || /(?<![\d,-])\d+(?![\d,-])/.test(s)
+      || UNM_TALK.test(s) || UNM_END.test(s) || UNM_NEG.test(m[0]) || HEAD.test(s) || SEGSKIP.test(s)) continue;
+    const sc = s.toLowerCase(), sk = sc.replace(/([a-z])-\d+(?:,\s?\d+)*-(?=[a-z])/g, '$1');
+    if (anyGroup(sc) || anyGroup(sk) || NEG_START.test(sc)) continue;
+    unm.push({ s, pri: /[^\x00-\x7F]|\(/.test(s) ? 0 : 1 });
+  }
+  unm.sort((x, y) => x.pri - y.pri);
+  const unl = [...new Set(unm.map((u) => q(u.s, 50)))];
+  const unmTxt = unl.length ? `\n[대조 못 한 성분 표기 ${Math.min(unl.length, 12)}개(자료, 표의 이름과 글자가 맞지 않은 성분표 줄${unl.length > 12 ? `, 전체 ${unl.length}줄 중 앞 12줄` : ''})] ` + unl.slice(0, 12).join(' · ') : '';
   BOVINE.lastIndex = 0; let bm = BOVINE.exec(t);
   while (bm && skip(bm.index, bm.index + bm[0].length)) bm = BOVINE.exec(t);
-  if (bm) soft.push({ G: { ko: '소 유래 콜라겐·젤라틴', en: 'Bovine collagen, gelatin', n: B.bov.n, ex: B.bov.ex, note: '' }, piece: safeText(cut(around(same ? src : t, bm.index, bm.index + bm[0].length), 90), 120),
-    why: `「우피(소가죽) 유래 원료 사용」을 사유로 막힌 제품이 있음(기록의 만든 나라: ${safeText(B.bov.top, 80)}), 소의 어느 부위에서 왔는지와 만든 나라는 판매처 확인 필요` });
+  // 12/09 원인 조사(시험지 6 Z12): 「牛來源水解膠原蛋白」처럼 다른 나라 말로 적힌 소 콜라겐은 글자 규칙이 몰라 에이전트 풀이(Bovine collagen)로 받음
+  if (bm || hintBov) soft.push({ G: { ko: '소 유래 콜라겐·젤라틴', en: 'Bovine collagen, gelatin', n: B.bov.n, ex: B.bov.ex, note: '' }, piece: bm ? safeText(cut(around(same ? src : t, bm.index, bm.index + bm[0].length), 90), 120) : pieceOf(hintBov.i, hintBov.j),
+    why: `${bm ? '' : `성분표의 ${q(txt.slice(hintBov.i, hintBov.j), 60)}을(를) 에이전트가 소 유래 콜라겐·젤라틴으로 풀이한 것(글자 대조로 찾은 것이 아님), `}「우피(소가죽) 유래 원료 사용」을 사유로 막힌 제품이 있음(기록의 만든 나라: ${safeText(B.bov.top, 80)}), 소의 어느 부위에서 왔는지와 만든 나라는 판매처 확인 필요` });
   const items = src.split(/[,;\n、。]+/).map((s) => s.trim()).filter((s) => s.length >= 2).length;
   const base = `대조 범위: 식약처 해외직구 위해식품(국내 반입 차단) 기록 ${JIK.length.toLocaleString('en-US')}건의 「차단 사유 성분」 칸(${META.made} 기준, 성분 갈래 ${B.groups.length}개), 성분표에서 읽은 항목 약 ${items}개, 글자 대조라 같은 성분표면 언제나 같은 결과`;
   const nm = nmOf;
   const one =(h, i) => `${i + 1}) ${nm(h.G)} | 성분표 표기 「${h.piece}」 | 이 성분을 사유로 식약처가 국내 반입을 막은 직구 제품 기록 ${h.G.n.toLocaleString('en-US')}건${h.G.note ? ' | 참고: ' + h.G.note : ''}\n   최근 기록: ${exLine(h.G.ex)}`;
-  const softTxt = soft.length ? `\n[확인 필요 ${soft.length}개] 아래 성분은 「차단 사유 성분」 개수에 들지 않는 따로 볼 성분\n` + soft.map((h, i) => `${i + 1}) ${nm(h.G)} | 성분표 표기 「${h.piece}」 | ${h.why}${h.G.n ? ` | 같은 사유로 막힌 기록 ${h.G.n.toLocaleString('en-US')}건` : ''}`).join('\n') : '';
+  const softTxt = soft.length ? `\n[확인 필요 ${soft.length}개] 아래 성분은 「차단 사유 성분」 개수에 들지 않는 따로 볼 성분\n` + soft.map((h, i) => `${i + 1}) ${nm(h.G)} | 성분표 표기 「${h.piece}」 | ${h.why}${h.G.n && !h.cnt ? ` | 같은 사유로 막힌 기록 ${h.G.n.toLocaleString('en-US')}건` : ''}`).join('\n') : '';
   const also = `\n대조 범위 밖: 성분표에 적히지 않은 성분, 제품 자체의 회수·차단 기록`;
   if (!hits.length)
-    return `${base}\n[결과: 차단 사유 성분 못 찾음] 성분표에서 차단 사유 성분과 같은 이름을 못 찾음${softTxt}\n판정 문구: 【판정】 차단 사유 성분 못 찾음(안전하다는 뜻은 아니에요)\n판정의 뜻: 지금까지 차단된 제품의 사유 성분만 본 결과라 목록에 없는 새 성분이나 함량 문제는 알 수 없음, 안전하다는 뜻이나 사도 된다는 뜻이 아님${also}\n출처: 식약처 식품안전나라 해외직구 위해식품 목록`;
+    return `${base}\n[결과: 차단 사유 성분 못 찾음] 성분표에서 차단 사유 성분과 같은 이름을 못 찾음${softTxt}${unmTxt}\n판정 문구: 【판정】 차단 사유 성분 못 찾음(안전하다는 뜻은 아니에요)\n판정의 뜻: 지금까지 차단된 제품의 사유 성분만 본 결과라 목록에 없는 새 성분이나 함량 문제는 알 수 없음, 안전하다는 뜻이나 사도 된다는 뜻이 아님${also}\n출처: 식약처 식품안전나라 해외직구 위해식품 목록`;
   const top = hits[0], ex = top.G.ex[0];
   return `${base}\n[결과: 차단 사유 성분 ${hits.length}개] 성분표에 식약처가 해외직구 제품의 반입을 막을 때 사유로 든 성분이 있음(성분마다 한 줄, 건수와 기록번호 포함)\n` +
-    hits.map(one).join('\n') + softTxt +
+    hits.map(one).join('\n') + softTxt + unmTxt +
     `\n판정 문구: 【판정】 차단 사유 성분 ${hits.length}개 있음, 사기 전이면 사지 않는 쪽을 권해요` +
     `\n판정의 뜻: 이 제품이 차단 목록에 올랐다는 뜻이 아니라 같은 성분 때문에 반입이 막힌 제품 기록이 성분 줄마다 적힌 건수만큼 있다는 뜻, 제품 자체가 목록에 있는지는 이 결과에 들어 있지 않음` +
     `\n할 일(사용자에게 전할 내용): 사기 전이면 사지 않기, 이미 주문했으면 통관에서 폐기·반송될 수 있으니 판매처에 주문 취소·환불을 문의하기, 이미 받았으면 드시기 전에 의사·약사에게 성분표를 보여 주고 물어보기` +
@@ -379,4 +510,4 @@ export function checkImportIngredients(a) {
 }
 
 // 시험·점검용: 성분 갈래 수와 위쪽 갈래
-export function ingredBook() { const B = book(); return { groups: B.groups.length, rows: B.rows, top: B.groups.slice().sort((a, b) => b.n - a.n).slice(0, 12).map((G) => [G.ko || G.en, G.n]), bovine: B.bov.n }; }
+export function ingredBook() { const B = book(); return { groups: B.groups.length, rows: B.rows, top: B.groups.slice().sort((a, b) => b.n - a.n).slice(0, 12).map((G) => [G.ko || G.en, G.n]), bovine: B.bov.n, auto: B.groups.filter((G) => G.auto).map((G) => `${G.en}[${G.names.join("/")}] ${G.n}건 단독 ${G.alone}`) }; }

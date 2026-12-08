@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.6.0' };
+const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.7.1' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -926,11 +926,11 @@ async function saveVerdict(a, env) {
 const S = (props, req) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
 export const TOOLS = [
   { name: 'check_import_ingredients', title: '해외직구 성분표 대조(차단 사유 성분)',
-    description: '해외직구 영양제·식품의 성분표 글(Supplement Facts, Ingredients, 원재료명)을 식약처 해외직구 위해식품(국내 반입 차단) 기록의 「차단 사유 성분」 칸과 글자로 대조합니다. 걸린 성분마다 성분표 표기, 그 성분을 사유로 반입이 막힌 제품 기록 수, 최근 기록번호를 돌려주고, 판정 문구와 판매처에 보낼 글 초안을 돌려줍니다. 이름 풀이(name_hints)로 찾은 성분은 「확인 필요」로 따로 돌려줍니다. 제품 자체가 목록에 있는지는 이 도구가 보지 않습니다.',
+    description: '해외직구 영양제·식품의 성분표 글(Supplement Facts, Ingredients, 원재료명)을 식약처 해외직구 위해식품(국내 반입 차단) 기록의 「차단 사유 성분」 칸과 글자로 대조합니다. 걸린 성분마다 성분표 표기, 그 성분을 사유로 반입이 막힌 제품 기록 수, 최근 기록번호를 돌려주고, 판정 문구와 판매처에 보낼 글 초안을 돌려줍니다. 이름 풀이(name_hints)로 찾은 성분은 「확인 필요」로 따로 돌려주고, 기록의 이름과 글자가 맞지 않은 성분표 줄은 「대조 못 한 성분 표기」로 돌려줍니다. 제품 자체가 목록에 있는지는 이 도구가 보지 않습니다.',
     inputSchema: S({
       label_text: { type: 'string', description: '성분표에서 읽은 글 전체(성분 이름과 함량, 「Other ingredients」 포함), 읽은 그대로의 원문' },
       product_name: { type: 'string', description: '제품 이름(판매처에 보낼 글 초안에 들어감), 모르면 빈 글자' },
-      name_hints: { type: 'array', maxItems: 12, description: '선택: 성분표에 화학 이름·다른 나라 말·옛 이름·상표 원료 이름으로 적힌 성분과 그 성분의 널리 쓰는 영어 이름의 짝(예: Tetrahydrolipstatin → Orlistat, Parasetamol → Acetaminophen). 성분표에 실제로 적힌 글자와 맞는 짝만 대조에 쓰이고, 「없음·free·0 mg」 자리는 대조하지 않습니다. 이 풀이로 찾은 성분은 「확인 필요」로 돌아옵니다',
+      name_hints: { type: 'array', maxItems: 20, description: '선택: 성분표에 화학 이름·다른 나라 말·학명·옛 이름·상표 원료 이름으로 적힌 성분과 그 성분의 널리 쓰는 영어 이름의 짝(예: Tetrahydrolipstatin → Orlistat, Parasetamol → Acetaminophen, 款冬花 → Coltsfoot). 성분표에 실제로 적힌 글자와 맞는 짝만 대조에 쓰이고(띄어쓰기·줄 끝 붙임표는 무시), 영어 이름은 기록의 사유 성분 이름과 꼴 말(extract·powder)·철자 한두 글자 차이를 빼고 대조하며, 「없음·free·0 mg」 자리는 대조하지 않습니다. 이 풀이로 찾은 성분은 「확인 필요」로 돌아옵니다',
         items: { type: 'object', properties: { as_written: { type: 'string', description: '성분표에 적힌 그대로의 글자' }, common_name: { type: 'string', description: '널리 쓰는 영어 성분 이름' } }, required: ['as_written', 'common_name'] } },
     }, ['label_text']),
     annotations: { readOnlyHint: true } },
