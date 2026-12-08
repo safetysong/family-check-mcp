@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        df: [Dockerfile, Dockerfile.rm, Dockerfile.squash, Dockerfile.old]
+        df: [Dockerfile]
     steps:
       - uses: actions/checkout@v4
       - name: build
@@ -27,6 +27,10 @@ jobs:
           call '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_import_ingredients","arguments":{"label_text":"Melatonin 5 mg, Bacopa monnieri 300 mg, Vitamin C 500 mg"}}}' | head -c 700; echo
           call '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"check_product_list","arguments":{"items":["Carbamide Forte Melatonin 10mg","Solgar Vitamin C 1000mg"]}}}' | head -c 700; echo
           docker logs srv 2>&1 | tail -5
+          call '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"check_import_ingredients","arguments":{"label_text":"Melatonin-free. Does not contain 5-HTP, yohimbe. Magnesium 100 mg"}}}' | head -c 500; echo
+          call '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"check_product_recall","arguments":{"product_names":["비오클"]}}}' | head -c 500; echo
+          call '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"constructor","arguments":{}}}' | head -c 300; echo
+          time docker stop srv
       - name: scan
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:latest image --quiet --severity CRITICAL,HIGH --scanners vuln t 2>&1 | grep -E "Total:|cross-spawn|CRITICAL|node-pkg|alpine " | cut -c1-220
