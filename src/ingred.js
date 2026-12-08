@@ -18,14 +18,14 @@ const groupRx = (terms) => new RegExp(terms.map(termRx).join('|'), 'g');
 // 손으로 묶은 성분(같은 성분의 영어·학명·한글 이름을 한 줄로), [한글 이름, 영어 이름, 찾는 말들, 참고]
 const MED = '국내에서는 의약품 성분이에요';
 const CUR = [
-  ['발기부전 치료제 성분(실데나필·타다라필 등과 유사물질)', 'Sildenafil, Tadalafil', [/(?<![a-z0-9])[a-z-]{0,40}(?:sildenafil|tadalafil|vardenafil|denafil)(?![a-z])/, /[가-힣a-z-]{0,30}(?:실데나필|타다라필|바데나필|데나필)/, '西地那非', '他达拉非', '他達拉非'], MED],
-  ['시부트라민과 유사물질', 'Sibutramine', [/(?<![a-z0-9])[a-z-]{0,40}sibutramine(?![a-z])/, /[가-힣a-z-]{0,30}시부트라민/, '西布曲明'], MED],
+  ['발기부전 치료제 성분(실데나필·타다라필 등과 유사물질)', 'Sildenafil, Tadalafil', [/(?<![a-z0-9])[a-z-]{0,40}(?:sildenafil|tadalafil|vardenafil|denafil)(?![a-z])/, /[가-힣a-z-]{0,30}(?:실데나필|타다라필|바데나필|데나필)/, '西地那非', '他达拉非', '他達拉非', '伐地那非', 'シルデナフィル', 'タダラフィル', 'バルデナフィル'], MED],
+  ['시부트라민과 유사물질', 'Sibutramine', [/(?<![a-z0-9])[a-z-]{0,40}sibutramine(?![a-z])/, /[가-힣a-z-]{0,30}시부트라민/, '西布曲明', 'シブトラミン'], MED],
   ['요힘빈·요힘베', 'Yohimbine', ['yohimbine', 'yohimbe', 'yohimbé', 'yohimbin', 'yohimbein', 'rauwolscine', 'pausinystalia', 'corynanthe yohimbe', '요힘빈', '요힘베', '요힘바', 'ヨヒンベ', 'ヨヒンビン', '育亨宾', '育亨賓'], MED],
   ['인도사목(라우볼피아)', 'Rauwolfia', ['rauwolfia', 'indian snake root', '인도사목', '라우볼피아']],
-  ['L-시트룰린', 'L-Citrulline', ['citrulline', 'citruline', '시트룰린', 'シトルリン']],
+  ['L-시트룰린', 'L-Citrulline', ['citrulline', 'citruline', '시트룰린', 'シトルリン', '瓜氨酸', '瓜胺酸']],
   ['이카린·음양곽(삼지구엽초)', 'Icariin, Epimedium, Horny Goat Weed', ['icarine', 'icariin', 'icaritin', 'epimedium', 'horny goat weed', '음양곽', '삼지구엽초', '이카린', '이카리인', 'イカリソウ', 'インヨウカク', '淫羊藿', 'イカリイン', 'yin yang huo', '仙灵脾', '仙靈脾']],
   ['센나·센노사이드', 'Senna, Sennoside', ['sennoside', 'senna', 'cassia angustifolia', 'cassia acutifolia', 'cassia senna', '센나', '센노사이드', '센노시드', 'センナ', 'センノシド', '番泻叶', '番瀉葉', 'fan xie ye']],
-  ['멜라토닌', 'Melatonin', [/(?<![a-z0-9])m[eé]latonin[ae]?(?![a-z0-9])/, '멜라토닌', 'メラトニン', '褪黑素', '褪黑激素'], MED],
+  ['멜라토닌', 'Melatonin', [/(?<![a-z0-9])m[eé]latonin[ae]?(?![a-z0-9])/, '멜라토닌', 'メラトニン', '褪黑素', '褪黑激素', 'n-acetyl-5-methoxytryptamine'], MED],
   ['바코파', 'Bacopa', ['bacopa', 'brahmi', '바코파', '브라미', 'バコパ', '假马齿苋', 'water hyssop']],
   ['5-HTP(그리포니아)', '5-Hydroxytryptophan', [/(?<![a-z0-9])5[\s-]*htp(?![a-z0-9])/, /5[\s-]*hydroxy[\s-]*(?:l[\s-]*)?tryptophan/, 'griffonia', '그리포니아', '5-羟色氨酸', '5-羟基色氨酸', /5[\s-]*(?:하이|히)드록시\s*트립토판/, /5[\s-]*ヒドロキシトリプトファン/, 'グリフォニア']],
   ['은(콜로이드 은)', 'Colloidal Silver', [/(?:colloidal|ionic|nano|purified|pure|elemental|bioactive)[ \t]+silver/, /(?<![a-z])silver[ \t]*(?:hydrosol|\d+[ \t]*ppm)/, /콜로이[드달]\s*(?:은|실버)/, /(?<![가-힣])(?:은|실버)\s*콜로이드/]],
@@ -68,7 +68,7 @@ const CUR = [
   ['카바', 'Kava', ['kava', 'kavain', 'kavalactone', 'piper methysticum', /카바\s*카바|카바(?=\s*(?:추출|뿌리|락톤))/, 'カバカバ', '卡瓦胡椒']],
   ['크라톰(미트라지닌)', 'Kratom', ['kratom', 'mitragynine', 'mitragyna', /7[\s-]*hydroxy[\s-]*mitragynine/, '크라톰', '미트라지닌'], '국내에서는 마약류로 다루는 성분이에요'],
   ['후디아', 'Hoodia', ['hoodia', '후디아', 'フーディア']],
-  ['DMAA 계열 각성 성분', 'DMAA', ['dmaa', 'dmba', /dimethyl[\s-]*amylamine/, 'methylhexanamine', 'methylhexaneamine', 'octodrine', '디메틸아밀아민', '옥토드린']],
+  ['DMAA 계열 각성 성분', 'DMAA', ['dmaa', 'dmba', /dimethyl[\s-]*amylamine/, 'methylhexanamine', 'methylhexaneamine', 'geranamine', 'octodrine', '디메틸아밀아민', '옥토드린']],
   ['연교', 'Forsythia', ['forsythia', 'lian qiao', '连翘', '連翹', /(?<![가-힣])연교(?!차|배|육)/]],
   ['부테아 수페르바', 'Butea Superba', ['butea superba', /부테아\s*수(?:페|퍼)르?바/]],
   ['아르주나', 'Terminalia Arjuna', ['arjuna', '아르주나']],
@@ -84,7 +84,7 @@ const CUR = [
 // 약 성분(성분표에 적혀 있을 일은 드물지만 적혀 있으면 바로 걸리게), [영어, 한글]
 const DRUGS = [['diclofenac', '디클로페낙'], ['dexamethasone', '덱사메타손'], ['fluoxetine', '플루옥세틴'], ['acetaminophen', '아세트아미노펜'], ['furosemide', '푸로세미드'],
   ['orlistat', '오르리스타트'], ['codeine', '코데인'], ['morphine', '모르핀'], ['lidocaine', '리도카인'], ['chlorpheniramine', '클로르페니라민'], ['methocarbamol', '메토카르바몰'],
-  ['piroxicam', '피록시캄'], ['ephedrine', '에페드린'], ['theophylline', '테오필린'], ['tianeptine', '티아넵틴'], ['phenibut', '페니부트'], ['dapoxetine', '다폭세틴'],
+  ['piroxicam', '피록시캄'], ['theophylline', '테오필린'], ['tianeptine', '티아넵틴'], ['phenibut', '페니부트'], ['dapoxetine', '다폭세틴'],
   ['chloramphenicol', '클로람페니콜'], ['noopept', '누펩트'], ['galantamine', '갈란타민'], ['psilocyn', '실로신']];
 // 12/09 시험지 3: 자료의 사유 칸에 영어 한 가지로만 적힌 갈래는 한자·한글 표기를 못 찾음(「半夏」) → 기록 5건 이상인 것에 다른 표기를 붙임
 CUR.push(
@@ -96,6 +96,8 @@ CUR.push(
   ['욱리인', 'Semen Pruni', ['seman pruni', 'semen pruni', '郁李仁', '욱리인', 'yu li ren']],
   ['살모사(마무시)', 'Mamushi', ['mamushi', 'マムシ', 'まむし', '살모사', '蝮蛇']],
   ['테바인', 'Thebaine', ['thebaine', '테바인']],
+  ['마황·에페드린', 'Ephedra, Ephedrine', ['ephedrine', 'ephedra', '에페드린', /(?<![가-힣])마황(?![가-힣])/, '麻黄', '麻黃', 'ma huang', 'マオウ', 'エフェドリン'], MED],
+  ['빈랑(베텔넛)', 'Betel Nut', ['betel nut', 'areca catechu', 'areca nut', '빈랑', '檳榔', '槟榔', 'ビンロウ']],
   ['캔들 부시', 'Candle Bush', ['candle bush', 'cassia alata', 'senna alata', '캔들 부시', 'キャンドルブッシュ']],
 );
 for (const [en, ko] of DRUGS) CUR.push([ko, en[0].toUpperCase() + en.slice(1), [en, ko], MED]);
@@ -121,9 +123,11 @@ const NOT_LIST = new RegExp(NEG + '[ \\t]*:?[ \\t]+(?:[^.;\\n\\d]|\\d+(?![\\d.,]
 // 가운뎃점·빗금·「및」으로 이은 것은 무첨가류 모두, 쉼표로 이은 것은 「불검출」(시험해서 안 나왔다는 말)일 때만(「멜라토닌, 테아닌, 설탕 무첨가」의 멜라토닌은 성분이라 남김)
 const NOT_TAIL = /^(?:[ \t]*(?:[・·\/&]|및|와|과|や|と)[ \t]*[^\s,、。.;:\d・·\/]{1,20}){1,8}[ \t]*(?:은|는|이|가|を|は|が)?[ \t]*(?:무첨가|미함유|미포함|불포함|무함유|미첨가|미사용|불검출|不使用|無添加|不含|フリー|含まれていません|含まない|free\b)/;
 const NOT_TAIL_TEST = /^[^.。;\n\d]{0,80}?(?:불검출|검출되지[ \t]*않|검출[ \t]*안[ \t]*됨|不検出|検出されず|検出せず|未检出|未檢出|not detected|none detected)/;
+// 일본어는 없다는 말이 문장 끝에 옴(「シルデナフィル等の医薬品成分は含まれていません」), 이름을 「、」로 늘어놓은 뒤에 와도 같음(사이에 함량 숫자가 없을 때만)
+const NOT_TAIL_JA = /^(?:[、・][^。、,\n\d]{1,20}){0,6}[^。、,\n\d]{0,30}?(?:含まれていません|含まれておりません|含みません|含まない|使用していません|使用しておりません|配合していません|入っていません)/;
 // 우리말·일본어는 없다는 말이 뒤에 옴(「멜라토닌을 넣지 않은」「メラトニンは含まれていません」)
 // 이름과 없다는 말 사이에 「추출물」「분말」 같은 꼴 말이 끼어도 같음(「카바 추출물 무첨가」)
-const FORM_KO = '(?:[ \\t]*(?:추출물|추출분말|추출액|추출|분말|가루|뿌리|잎|오일|성분|エキス末|エキス|抽出物)){0,2}';
+const FORM_KO = '(?:[ \\t]*(?:추출물|추출분말|추출액|추출|분말|가루|뿌리|잎|오일|성분|나무|열매|껍질|씨앗|줄기|エキス末|エキス|抽出物)){0,2}';
 const NOT_AFTER_KO = new RegExp('^' + FORM_KO + /[ \t]*(?:\([^)]{0,20}\))?[ \t]*(?:(?:이|가|은|는|을|를|도)[ \t]*)?(?:미포함|불포함|무함유|미첨가|미사용|無[ \t]*첨가|없는|없음|없습니다|없어요|(?:들어[ \t]*있|넣|쓰|사용하|첨가하|함유하|포함하)지[ \t]*않|(?:は|を|が)?[ \t]*(?:含まれていません|含まない|含みません|使用していません|配合していません))/.source);
 // 함량이 0으로 적힌 것(「Melatonin: 0 mg」「멜라토닌 0mg」), 0.5 mg은 아님
 const ZERO_AFTER = /^[ \t]*:?[ \t]*\(?[ \t]*(?:0(?:\.0+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|%|밀리그램)(?![a-z])|none\b)/;
@@ -133,7 +137,7 @@ const CLAIM_AFTER = /^[ \t]*(?:production|levels?|synthesis|booster|alternative|
 // 바로 뒤에 함량이 붙어 있으면 효능 글이 아니라 성분 줄
 // 문장이 끝난 뒤(「yohimbe. Magnesium 100 mg」)의 함량은 다른 성분 것이라 안 봄
 const DOSE_AFTER = /^(?:[^,;\n.。]|\.(?=\d))*?\d+(?:[.,]\d+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|밀리그램)(?![a-z])/;
-const NOT_AFTER = new RegExp('^' + FORM_KO + /[ \t]*[-:：]?[ \t]*(?:free\b(?![ \t-]*form)|무첨가|불검출|없음|미함유|프리(?![가-힣])|無添加|不使用|不含|フリー|未检出|未檢出|未添加|零添加)/.source);
+const NOT_AFTER = new RegExp('^' + FORM_KO + /[ \t]*[-:：]?[ \t]*(?:free\b(?![ \t-]*form)|not[ \t]+(?:included|added|present|detected|used)|무첨가|불검출|없음|미함유|프리(?![가-힣])|無添加|不使用|不含|フリー|未检出|未檢出|未添加|零添加)/.source);
 // 대마씨 식품(헴프 시드 오일·대마씨유)은 대마 성분으로 세지 않음
 const HEMP_FOOD = /seeds?|hearts?|hemp[ \t]*(?:milk|flour|protein)|씨|종자|시드/;
 const COFFEE = /coffee|coffea|cherry|커피|コーヒー|咖啡/, SAGRADA = /sagrada|rhamnus|frangula|purshiana|bark|사그라다|껍질/;
@@ -215,7 +219,7 @@ export function checkImportIngredients(a) {
     const pre = t.slice(Math.max(0, i - 100), i), post = t.slice(j, j + 40);
     if (ZERO_AFTER.test(post) || NOT_BEFORE.test(pre) || NOT_AFTER.test(post) || NOT_AFTER_KO.test(post)) return true;
     const dose = DOSE_AFTER.test(post);
-    if ((NOT_LIST.test(pre) || NOT_LIST_ZH.test(pre) || NOT_TAIL.test(post) || NOT_TAIL_TEST.test(t.slice(j, j + 90))) && !dose) return true;
+    if ((NOT_LIST.test(pre) || NOT_LIST_ZH.test(pre) || NOT_TAIL.test(post) || NOT_TAIL_JA.test(post) || NOT_TAIL_TEST.test(t.slice(j, j + 90))) && !dose) return true;
     return (CLAIM_BEFORE.test(pre) || CLAIM_AFTER.test(post)) && !dose;
   };
   for (const G of B.groups) {

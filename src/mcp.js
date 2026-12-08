@@ -365,6 +365,13 @@ const phraseN = (R, k) => {
   if (!PHRASE_N.has(k)) { let c = 0; for (const y of R.all) if (y._n && y._n.includes(k)) c++; for (const y of JIK) if (y._n && y._n.includes(k)) c++; if (PHRASE_N.size > 5000) PHRASE_N.clear(); PHRASE_N.set(k, c); }
   return PHRASE_N.get(k);
 };
+// 두 낱말이 같거나 한 글자 차이(한 글자 빠짐·더해짐·바뀜, 이웃한 두 글자 자리 바뀜)인지
+const near1 = (a, b) => {
+  const la = a.length, lb = b.length; if (Math.abs(la - lb) > 1) return false;
+  let i = 0; while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return la < lb ? a.slice(i) === b.slice(i + 1) : a.slice(i + 1) === b.slice(i);
+};
 // 상표가 아닌 꾸밈말(품목 맨 앞에 와도 상표로 안 봄)
 const LEAD_SKIP = /^(?:국산|국내산|수입산|유기농|무농약|친환경|햇|전통|수제|프리미엄|냉동|냉장|저온압착|해외직구|직구|정품|대용량|무료배송|특가|신상|새상품)$/;
 // 한자·가나 글자열(4자 이상), 회사 꼴 말과 흔한 판매 문구는 뺌
@@ -377,7 +384,8 @@ const nameWordsIn = (x, itT) => {
   return w.every((t) => itT.has(t));
 };
 async function checkProductList(a, env) {
-  const all = [].concat(a.items || []).map((s) => String(s || '').trim().slice(0, 200)).filter(Boolean), items = all.slice(0, 30);
+  // 전각 글자(「Ｓｗａｎｓｏｎ」)는 보통 글자로 바꿔서 봄
+  const all = [].concat(a.items || []).map((s) => String(s || '').normalize('NFKC').trim().slice(0, 200)).filter(Boolean), items = all.slice(0, 30);
   if (!items.length) return '[결과: 품목 없음] 확인할 제품 이름이 없어요. 주문 내역이나 사진에서 읽은 제품 이름을 한 줄에 하나씩 items에 넣어 주세요(최대 30개).';
   const R = await recallLists(env);
   const hit = [], need = [], miss = [], fail = [];
@@ -401,6 +409,19 @@ async function checkProductList(a, env) {
     // → 품목 글에 그 기록의 만든 곳(상표 첫 낱말)이 있을 때만 대상, 없으면 「확인 필요」(바코드·기록번호로 맞은 것은 그대로 대상)
     // 만든 곳은 다듬기 전 글에서 봄(「[토종마을] 청양 구기자」처럼 상표가 꺾쇠 안에 적힌 주문 내역이 많음)
     const itK = rnorm(items[i]), itT = new Set(wtoks(items[i]));
+    // 어디에도 안 맞은 품목의 마지막 길: 만든 곳이 분명한데 이름이 한 글자 다른 것(오타·빠진 글자·자리 바뀜)
+    // → 그 회사 기록 이름의 낱말(만든 곳 낱말 빼고 둘 이상, 또는 6자 넘는 하나)이 모두 품목 낱말과 같거나 한 글자 차이(4자 이상 낱말만)면 후보로, 아니면 기록 없음
+    // (두 글자 조각 비율로 견주면 「Life Extension Two-Per-Day Multivitamin Tablets」가 같은 회사 「life extension mix tablets」에 맞음, 12/09 확인)
+    const lose = () => {
+      const iw = [...itT];
+      const near = mkPool.filter((x) => {
+        const mw = mkWords(x), f = mw[0]; if (!f || !itT.has(f) || x._g || !hasMaker(x, itK, itT, true)) return false;
+        const w = x._nw || (x._nw = [...new Set(wtoks(x.n))].filter((t) => /[a-z가-힣]/.test(t) && !/^\d/.test(t) && t !== 'and' && !mw.includes(t)));
+        if (w.length < 2 && !(w.length === 1 && w[0].length >= 6)) return false;
+        return w.every((t) => itT.has(t) || (t.length >= 4 && iw.some((q) => near1(t, q))));
+      });
+      if (near.length && new Set(near.map(grpOf)).size <= 3) need.push({ no, name, recs: near.slice(0, 3), near: true }); else miss.push({ no, name });
+    };
     if (o.kind === 'hit' && o.byName) {
       const x = o.recs[0], ik = itK, it = itT;
       const direct = [full, bare].some((v) => { const k = rnorm(v); return k === x._n || k + 's' === x._n || x._n + 's' === k; });
@@ -430,7 +451,7 @@ async function checkProductList(a, env) {
     // 상표 소리(만든 곳·기록 이름 첫 낱말)는 근거로 안 침
     const soundAlso = (x) => { if (!x._sb) return false; const b1 = x._b1 === undefined ? (x._b1 = latinBone(wtoks(x.n)[0] || '')) : x._b1, fb = (x._fb || []).concat(b1 ? [b1] : []); return krW.some((b) => x._sb.includes(b) && !fb.some((q) => q.includes(b) || b.includes(q))); };
     if (o.kind === 'sound') { need.push({ no, name, recs: o.recs.slice(0, 2), sound: true }); continue; }
-    if (o.kind !== 'pick') { miss.push({ no, name }); continue; }
+    if (o.kind !== 'pick') { lose(); continue; }
     // 후보를 다시 거름(한 번에 여러 개를 볼 때는 엉뚱한 후보가 쌓이면 못 씀), 이름 갈래마다 따로 봄
     // 12/08 코드 검토: 글자 조각으로 견주면 「Bluebonnet Vitamin C」가 「Bluebonnet Vitamin D3」 기록에 맞아 대상으로 올라감 → 낱말 단위로만 견줌(한 글자 낱말 C·D도 낱말)
     // ① 대상: 보낸 이름의 낱말(둘 이상)이 모두 기록 이름의 낱말이고, 그중 드문 낱말(상표 같은 것, 기록 3건 이하)이 있고, 그런 기록이 한 제품뿐일 때
@@ -463,7 +484,7 @@ async function checkProductList(a, env) {
     const brandOnly = (x) => { const mw = mkWords(x), f = wtoks(x.n)[0]; for (const w of itT) if (w.length >= 2 && wset(x).has(w) && w !== f && !mw.includes(w)) return false; return true; };
     const inside2 = inside.filter((x) => !x._sb || /[가-힣]/.test(x.n) || !brandOnly(x) || !krW.length || soundAlso(x));
     if (inside2.length) { need.push({ no, name, recs: inside2.slice(0, 3) }); continue; }
-    if (inside.length) { miss.push({ no, name }); continue; }
+    if (inside.length) { lose(); continue; }
     const lead = (bare.match(/[가-힣]{2,}/g) || []).map(rnorm).find((w) => !LEAD_SKIP.test(w)) || '';
     const keep = recs.filter((x) => {
       if (V.some((v) => partOf(v, x))) return false;
@@ -485,14 +506,14 @@ async function checkProductList(a, env) {
       for (let L = Math.min(x._n.length - 1, cutEnd.length); L >= 5; L--) if (cutEnd.endsWith(x._n.slice(0, L))) return true;
       return false;
     }).slice(0, 3) : [];
-    if (tail.length) need.push({ no, name, recs: tail, cutName: true }); else miss.push({ no, name });
+    if (tail.length) need.push({ no, name, recs: tail, cutName: true }); else lose();
   }
   const n = items.length;
   let t = `${scope(R)}\n[결과: 묶음 확인] 제품 ${n}개 중 회수·차단 대상 ${hit.length}개, 확인 필요 ${need.length}개, 기록 없음 ${miss.length}개\n` + (all.length > 30 ? `(받은 ${all.length}개 중 앞 30개만 확인했어요, 31번부터 ${all.length - 30}개는 다시 보내 달라고 꼭 알려 주세요)\n` : '');
   if (hit.length) t += `\n■ 회수·차단 대상 ${hit.length}개(기록을 그대로 전하세요, 「보낼 말」은 기록 안의 반품·환불 글을 쓰세요)\n` +
     hit.map((h) => `▶ ${h.no}번 「${h.name}」${h.byName ? ' (이름과 만든 곳이 같은 기록이에요, 포장의 바코드·유통기한이 아래와 같은지 확인하라고 한 줄 붙이세요)' : h.part ? ' (보낸 이름에 아래 기록의 이름과 만든 곳이 함께 들어 있어요, 포장의 이름·바코드가 아래와 같은지 확인하라고 한 줄 붙이세요)' : ''}\n` + h.recs.map(recordAnswer).join('\n')).join('\n\n') + '\n';
   if (need.length) t += `\n■ 확인 필요 ${need.length}개(이름이 비슷한 기록이 있어요, 대상이라고 단정하지 말고 후보를 기록번호·만든 곳·바코드와 함께 보여 준 뒤 포장과 같으면 그 기록번호를 보내 달라고 하세요, 받으면 get_recall_record)\n` +
-    need.map((h) => `▶ ${h.no}번 「${h.name}」${h.same ? ' (이름이 글자 그대로 같은 기록이 하나 있어요, 만든 곳은 확인되지 않았어요: 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상이라고 분명히 알려 주세요)' : h.cjk ? ' (기록 이름의 한자·일본어 표기가 보낸 이름에 그대로 들어 있어요, 만든 곳은 확인되지 않았어요: 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상이라고 분명히 알려 주세요)' : h.cutName ? ' (보낸 이름이 중간에서 잘려 있어요, 잘린 앞부분과 만든 곳이 같은 기록이에요, 제품 이름 전체가 아래와 같은지 물어보세요)' : h.sound ? ' (영어 이름을 한글로 읽으면 소리가 비슷한 기록이에요, 같은 제품으로 들리지 않으면 「기록 없음」으로 옮기세요)' : h.weak ? ' (이름 일부만 비슷해요, 상표나 제품 종류가 다르면 「기록 없음」으로 옮기세요)' : ''}\n` + h.recs.map((x) => '   - ' + recordLine(x)).join('\n')).join('\n') + '\n';
+    need.map((h) => `▶ ${h.no}번 「${h.name}」${h.same ? ' (이름이 글자 그대로 같은 기록이 하나 있어요, 만든 곳은 확인되지 않았어요: 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상이라고 분명히 알려 주세요)' : h.near ? ' (만든 곳이 같고 이름이 한두 글자만 다른 기록이에요, 오타일 수 있어요: 포장의 제품 이름이 아래와 같으면 회수·차단 대상이라고 분명히 알려 주세요)' : h.cjk ? ' (기록 이름의 한자·일본어 표기가 보낸 이름에 그대로 들어 있어요, 만든 곳은 확인되지 않았어요: 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상이라고 분명히 알려 주세요)' : h.cutName ? ' (보낸 이름이 중간에서 잘려 있어요, 잘린 앞부분과 만든 곳이 같은 기록이에요, 제품 이름 전체가 아래와 같은지 물어보세요)' : h.sound ? ' (영어 이름을 한글로 읽으면 소리가 비슷한 기록이에요, 같은 제품으로 들리지 않으면 「기록 없음」으로 옮기세요)' : h.weak ? ' (이름 일부만 비슷해요, 상표나 제품 종류가 다르면 「기록 없음」으로 옮기세요)' : ''}\n` + h.recs.map((x) => '   - ' + recordLine(x)).join('\n')).join('\n') + '\n';
   if (fail.length) t += `\n■ 확인 못 함 ${fail.length}개(조회 중 오류, 다시 보내 달라고 하세요): ` + fail.map((h) => `${h.no}번 ${h.name}`).join(', ') + '\n';
   if (miss.length) t += `\n■ 기록 없음 ${miss.length}개: ` + miss.map((h) => `${h.no}번 ${h.name}`).join(', ') + '\n';
   t += `\n판정 규칙: 첫 줄은 「【판정】 ${n}개 중 회수·차단 대상 ${hit.length}개, 확인 필요 ${need.length}개, 기록 없음 ${miss.length}개」로 쓰세요(「기록 없음」으로 옮긴 것이 있으면 숫자를 고쳐 쓰세요). 대상인 제품부터 번호와 함께 보여 주고, 제품마다 할 일(드시지 않기, 반품·환불)과 보낼 말을 붙이세요. 회수 기록은 유통·소비기한이나 바코드가 적혀 있으면 포장과 같은지 견줘 보라고 하세요(같은 이름이라도 날짜가 다르면 대상이 아닐 수 있어요). 「기록 없음」은 한 줄로 묶어 쓰고 「목록에 없다고 안전하다는 뜻은 아니에요」를 붙이세요. 「안전해요」라고 말하지 마세요. 주문 내역에 이름·주소·전화번호가 보이면 다음부터는 가리고 보내 달라고 한 줄 알려 주세요.`;
