@@ -29,5 +29,5 @@ jobs:
           docker logs srv 2>&1 | tail -5
       - name: scan
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:latest image --quiet --severity CRITICAL,HIGH --scanners vuln t 2>&1 | tail -60
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:latest image --quiet --severity CRITICAL,HIGH --scanners vuln t 2>&1 | grep -E "Total:|cross-spawn|CRITICAL|node-pkg|alpine " | cut -c1-220
           docker image ls t
