@@ -286,7 +286,7 @@ export function checkImportIngredients(a) {
   // 12/09 시험지 4: 줄 끝 붙임표로 갈린 이름(「Dehydroepi-⏎androsterone」)은 이어 붙여 봄(다음 줄이 소문자로 시작할 때만)
   const src = clean([a.label_text].concat(a.ingredients || []).filter(Boolean).join('\n')).slice(0, 8000);
   // 사용자가 보낸 제품 이름은 답에 다시 실리므로 정제함
-  const name = safeText(a.product_name, 80);
+  const name = safeText(String(a.product_name ?? '').slice(0, 400), 80);
   if (src.replace(/\s/g, '').length < 3)
     return '[결과: 성분표 없음] 받은 성분표 글이 비어 있음(대조 대상은 Supplement Facts, Ingredients, 원재료명 글)';
   const B = book();

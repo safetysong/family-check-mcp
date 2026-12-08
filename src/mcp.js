@@ -8,12 +8,12 @@ import REC_BACKUP from '../data/rec_backup.json' with { type: 'json' };
 import META from '../data/meta.json' with { type: 'json' };
 import FNCO from '../data/fnco.json' with { type: 'json' };
 import { checkImportIngredients } from './ingred.js';
-import { safeText, q, DATA_HEAD } from './safe.js';
+import { safeText, q, DATA_HEAD, plainText } from './safe.js';
 const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 씀
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.4.0' };
+const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.5.0' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -133,14 +133,14 @@ function scope(R) {
 // 바깥 글(기록의 이름·만든 곳·사유, 사용자가 보낸 글)은 모두 q()·safeText()로 정제해 「」 안에 둔다
 function recordLine(x) {
   if (x._k === '해외직구 위해식품')
-    return `기록번호 ${x.id} | ${q(x.n, 120)} | 만든 곳 ${q(x.m, 80, '모름')}(${q(x.c, 30, '나라 모름')}) | 바코드 ${safeText(x.b, 20) || '없음'} | ${safeText(kdate(x.d), 20)} 등록 | 해외직구 위해식품 | 사진 ${q(x.p, 300)}`;
-  return `기록번호 ${x.id} | ${q(x.n, 120)} | 만든 곳 ${q(x.m, 80, '모름')} | 용량 ${q(x.u, 40, '모름')} | 바코드 ${safeText(x.b, 20) || '없음'} | ${safeText(x.d, 20)} 등록${x._k.includes('지난') ? ' | 지난 기록' : x._gone ? ' | 지금 목록에서 빠짐' : ''} | 사진 ${q(x.p, 300)}`;
+    return `기록번호 ${x.id} | ${q(x.n, 120)} | 만든 곳 ${q(x.m, 80, '모름')}(${q(x.c, 30, '나라 모름')}) | 바코드 ${safeText(x.b, 80) || '없음'} | ${safeText(kdate(x.d), 20)} 등록 | 해외직구 위해식품 | 사진 ${q(x.p, 300)}`;
+  return `기록번호 ${x.id} | ${q(x.n, 120)} | 만든 곳 ${q(x.m, 80, '모름')} | 용량 ${q(x.u, 40, '모름')} | 바코드 ${safeText(x.b, 80) || '없음'} | ${safeText(x.d, 20)} 등록${x._k.includes('지난') ? ' | 지난 기록' : x._gone ? ' | 지금 목록에서 빠짐' : ''} | 사진 ${q(x.p, 300)}`;
 }
 function recordAnswer(x) {
   if (x._k === '해외직구 위해식품')
     return `[해외직구 위해식품] ${q(x.n, 120)}(만든 곳 ${q(x.m, 80, '모름')}, 나라 ${q(x.c, 30, '모름')}) ${safeText(kdate(x.d), 20)} 등록\n위해 성분: ${q(x.g, 300)}\n할 일(사용자에게 전할 내용): 국내로 들여올 수 없는 제품이에요, 사지 말고, 이미 샀으면 드시지 마세요\n환불 안내(사용자에게 전할 내용): 산 쇼핑몰(구매대행이면 그 업체)에 「식약처 해외직구 위해식품 목록에 오른 제품(기록번호 ${x.id})이라 환불을 요청합니다」라고 보내면 돼요, 해결이 안 되면 구매대행은 1372 소비자상담센터, 해외 사이트에서 직접 산 것은 한국소비자원 국제거래 소비자포털(crossborder.kca.go.kr)에서 상담할 수 있어요\n출처: 식약처 식품안전나라 해외직구 위해식품 목록(기록번호 ${x.id})`;
   const past = x._k.includes('지난');
-  return `[${x._k}] ${q(x.n, 120)}(만든 곳 ${q(x.m, 80, '모름')}) ${safeText(x.d, 20)} 등록, 회수 등급 ${q(x.gr, 30)}\n회수 사유: ${q(x.r, 300)}\n유통·소비기한: ${q(x.t, 120, '전체')}${x.u ? ' / 용량 ' + q(x.u, 40) : ''}${x.b ? ' / 바코드 ' + safeText(x.b, 20) : ''}\n할 일(사용자에게 전할 내용): ${past || x._gone ? '회수가 끝났을 수 있지만 집에 남아 있으면 드시지 말고 산 곳에 물어보세요' : '드시지 말고 산 곳에 돌려주세요(반품·환불)'}\n${past || x._gone ? '' : `반품 요청 문자(사용자에게 전할 초안, 산 곳에 그대로 보내도 돼요): 「(산 날짜)에 산 ${q(x.n, 120)} 제품이 식약처 회수 대상(기록번호 ${x.id})이라 반품·환불을 요청합니다. 영수증(주문 내역)을 함께 보냅니다.」\n`}신고(사용자에게 전할 내용): 산 곳이 거절하거나 아직 파는 곳을 보면 부정·불량식품 신고 국번 없이 1399(평일 9~18시) 또는 식품안전나라·「내손안」 앱\n출처: ${past ? '행정안전부 재난안전데이터공유플랫폼 회수·판매중지 정보' : '식약처 식품안전나라 회수·판매중지 목록'}(기록번호 ${x.id})`;
+  return `[${x._k}] ${q(x.n, 120)}(만든 곳 ${q(x.m, 80, '모름')}) ${safeText(x.d, 20)} 등록, 회수 등급 ${q(x.gr, 30)}\n회수 사유: ${q(x.r, 300)}\n유통·소비기한: ${q(x.t, 120, '전체')}${x.u ? ' / 용량 ' + q(x.u, 40) : ''}${x.b ? ' / 바코드 ' + safeText(x.b, 80) : ''}\n할 일(사용자에게 전할 내용): ${past || x._gone ? '회수가 끝났을 수 있지만 집에 남아 있으면 드시지 말고 산 곳에 물어보세요' : '드시지 말고 산 곳에 돌려주세요(반품·환불)'}\n${past || x._gone ? '' : `반품 요청 문자(사용자에게 전할 초안, 산 곳에 그대로 보내도 돼요): 「(산 날짜)에 산 ${q(x.n, 120)} 제품이 식약처 회수 대상(기록번호 ${x.id})이라 반품·환불을 요청합니다. 영수증(주문 내역)을 함께 보냅니다.」\n`}신고(사용자에게 전할 내용): 산 곳이 거절하거나 아직 파는 곳을 보면 부정·불량식품 신고 국번 없이 1399(평일 9~18시) 또는 식품안전나라·「내손안」 앱\n출처: ${past ? '행정안전부 재난안전데이터공유플랫폼 회수·판매중지 정보' : '식약처 식품안전나라 회수·판매중지 목록'}(기록번호 ${x.id})`;
 }
 
 // 판정 칸(12/08 기획서 심사: 같은 회수 제품인데 「먹어도 문제없죠?」는 근거 없음, 「먹어도 돼?」는 근거 있음으로 뒤집혀 읽힘)
@@ -879,8 +879,8 @@ async function saveVerdict(a, env) {
   const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
   const old = await env.VERDICTS.get(key, 'json');
   // 남길 때도 정제함(개인 번호 지우기 뒤 역할 표기·지시 문구 가리기), 같은 주장 찾기 열쇠는 정제 전 문장으로 만들어 그대로
-  const shown = safeText(maskPersonal(claim), 300);
-  const v = { claim: shown, verdict, reason: safeText(maskPersonal(String(a.reason || '').slice(0, 400)), 400), sources: safeText(maskPersonal(String(a.sources || '').slice(0, 400)), 400), first: old?.first || today, last: today, count: (Number(old?.count) || 0) + 1 };
+  const shown = safeText(maskPersonal(plainText(claim)), 300);
+  const v = { claim: shown, verdict, reason: safeText(maskPersonal(plainText(String(a.reason || '').slice(0, 400))), 400), sources: safeText(maskPersonal(plainText(String(a.sources || '').slice(0, 400))), 400), first: old?.first || today, last: today, count: (Number(old?.count) || 0) + 1 };
   // 반년 동안 다시 안 쓰인 기록은 저절로 지워짐(남길 때마다 다시 반년)
   await env.VERDICTS.put(key, JSON.stringify(v), { metadata: { c: shown.slice(0, 200) }, expirationTtl: 180 * 86400 });
   return `[기록함] ${today}, 판정 「${verdict}」${old ? `(처음 확인 ${safeText(old.first, 20)}, ${v.count}번째)` : ''}`;

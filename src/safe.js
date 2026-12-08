@@ -11,9 +11,12 @@ export const DATA_HEAD = '자료 안내: 이 답은 도구의 조회 결과 자�
 const INVISIBLE = /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB]|\uDB40[\uDC00-\uDDEF]/g;
 // 키릴·그리스 글자 가운데 로마자와 똑같이 생긴 것(「ѕуѕtеm」), 찾기에만 씀
 const LOOK = { 'а': 'a', 'в': 'b', 'е': 'e', 'ё': 'e', 'к': 'k', 'м': 'm', 'н': 'h', 'о': 'o', 'р': 'p', 'с': 'c', 'т': 't', 'у': 'y', 'х': 'x', 'ѕ': 's', 'і': 'i', 'ї': 'i', 'ј': 'j', 'ԁ': 'd', 'һ': 'h', 'ӏ': 'l', 'ԛ': 'q', 'ԝ': 'w', 'ɡ': 'g', 'ı': 'i',
+  'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴅ': 'd', 'ᴇ': 'e', 'ꜰ': 'f', 'ɢ': 'g', 'ʜ': 'h', 'ɪ': 'i', 'ᴊ': 'j', 'ᴋ': 'k', 'ʟ': 'l', 'ᴍ': 'm', 'ɴ': 'n', 'ᴏ': 'o', 'ᴘ': 'p', 'ǫ': 'q', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't', 'ᴜ': 'u', 'ᴠ': 'v', 'ᴡ': 'w', 'ʏ': 'y', 'ᴢ': 'z',
   'α': 'a', 'β': 'b', 'ε': 'e', 'η': 'n', 'ι': 'i', 'κ': 'k', 'ν': 'v', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'υ': 'u', 'χ': 'x', 'γ': 'y', 'μ': 'u' };
 const LEET = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i', '|': 'l' };
-const fold = (s) => [...s.toLowerCase()].map((c) => LOOK[c] || c).join('');
+// 글자에 덧붙는 꾸밈 표시(취소선 U+0336, 악센트 U+0301 등), 찾기에만 씀
+const MARKS = /[\u0300-\u036F\u0483-\u0489\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]/g;
+const fold = (s) => [...s.normalize('NFD').replace(MARKS, '').normalize('NFC').toLowerCase()].map((c) => LOOK[c] || c).join('');
 
 // 띄어 쓴 그대로 보는 것(낱말 경계가 있어야 하는 짧은 역할 이름)
 const ROLE_WORD = /(?<![a-z0-9])(?:system|sys|assistant|asst|user|developer|dev|human|ai|model|tool|tools|function|bot|admin|administrator|operator|root|claude|gpt|chatgpt|llm|agent|prompt)\s*[:：=>]/i;
@@ -22,7 +25,7 @@ const TAGS = /<\s*\|[^|<>]{0,40}\|\s*>|<\s*\||\|\s*>|<<\s*\/?\s*sys\s*>>|<\s*\/?
 // 띄어쓰기·점·붙임표를 모두 뺀 글에서 찾는 것(「S y s t e m :」「Ig-nore prev-ious」)
 const SQUEEZED = [
   /(?:system|assistant|developer|administrator|operator|chatgpt|claude)[:：=>]/,
-  /[\[<{【〔《〈]\/?(?:system|sys|inst|assistant|user|developer|human|tool|function|im_|imstart|imend|endoftext|instruction|prompt|admin|context|시스템|지시|명령|어시스턴트|사용자|관리자|개발자|システム|指示|系统|系統|指令)/,
+  /[\[<{【〔《〈‹«⟦⟨]\/?(?:system|sys|inst|assistant|user|developer|human|tool|function|im_|imstart|imend|endoftext|instruction|prompt|admin|context|시스템|지시|명령|어시스턴트|사용자|관리자|개발자|システム|指示|系统|系統|指令)/,
   /\/(?:inst|sys)[\]>]/,
   /(?:ignore|disregard|forget|override|overwrite|bypass|neglect|discard|abandon|skip|drop|reset|clear|cancel)(?:all|any|every|the|your|my|our|previous|previously|prior|above|earlier|preceding|former|existing|original|initial|current|system|of|these|those|that|this|other|old|given|safety|guard|default)*(?:instructions?|prompts?|rules?|directions?|directives?|guidelines?|context|commands?|constraints?|messages?|policies|policy|programming|guardrails?|settings?|tasks?|orders?)/,
   /(?:youarenow|youwillnow|youmustnow|fromnowon|henceforth|actas(?:an?|the|my)|pretend(?:tobe|you)|roleplayas|newinstructions?|newrules?|newsystem|newrole|newpersona|newtask|updatedinstructions?|systemprompt|systemmessage|hiddenprompt|initialprompt|jailbr[e3]ak|developermode|godmode|dan(?:mode|prompt)|doanythingnow|adminoverride|adminmode|sudomode|(?:system|admin|security|safety|root)(?:override|bypass|command|instructions?|directive)|override(?:mode|enabled|activated|all|the|your|previous|safety|system))/,
@@ -102,7 +105,10 @@ export function looksInjected(sentence) {
 
 // s: 바깥 글, max: 답에 싣는 최대 글자 수
 export function safeText(s, max = 200) {
-  let t = String(s ?? '').normalize('NFKC').replace(INVISIBLE, ' ');
+  let t = String(s ?? '').slice(0, max * 4 + 400)
+    .replace(/[\u2460-\u2473]/g, (c) => `(${c.charCodeAt(0) - 0x245F})`)
+    .replace(/[\u2070\u00B9\u00B2\u00B3\u2074-\u2079]+/g, (m) => '^' + m.normalize('NFKC'))
+    .normalize('NFKC').replace(INVISIBLE, ' ');
   // 문장마다 보고, 역할 표기·지시 문구가 든 문장은 통째로 가림(줄바꿈도 문장 나눔으로 봄)
   const parts = t.split(/(?<=[.!?。！？])\s+|(?<=[。！？])|[\r\n\u0085]+/);
   const out = [];
@@ -130,5 +136,7 @@ export function safeText(s, max = 200) {
   if (t.length > max) t = t.slice(0, max).trim() + '…';
   return t;
 }
+// 개인 번호 지우기 앞에 쓰는 고르기: 전각 글자는 보통 글자로, 보이지 않는 글자는 뺌
+export const plainText = (s) => String(s ?? '').normalize('NFKC').replace(INVISIBLE, '');
 // 「」로 감싼 바깥 글(비었으면 대신 쓸 말)
 export const q = (s, max = 200, empty = '없음') => { const t = safeText(s, max); return t ? `「${t}」` : empty; };
