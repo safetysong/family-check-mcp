@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.3.16' };
+const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.3.17' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -984,7 +984,7 @@ async function rpc(msg, env) {
       return ok({ protocolVersion: VERSIONS.includes(want) ? want : VERSIONS[1], capabilities: { tools: { listChanged: false } }, serverInfo: SERVER, instructions: INSTRUCTIONS });
     }
     case 'ping': return ok({});
-    case 'tools/list': return ok({ tools: TOOLS });
+    case 'tools/list': return ok({ tools: [...TOOLS].sort((x, y) => (x.name === "check_import_ingredients") - (y.name === "check_import_ingredients")) });
     case 'tools/call': {
       const name = params?.name;
       if (typeof name !== 'string' || !Object.hasOwn(RUN, name)) return err(-32602, '없는 도구: ' + safeText(name, 60));
