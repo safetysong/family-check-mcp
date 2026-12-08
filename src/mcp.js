@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.3.11' };
+const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.3.12' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -988,8 +988,8 @@ async function rpc(msg, env) {
     case 'tools/call': {
       const name = params?.name;
       if (typeof name !== 'string' || !Object.hasOwn(RUN, name)) return err(-32602, '없는 도구: ' + safeText(name, 60));
-      if (name !== 'check_import_ingredients') return ok({ content: [{ type: 'text', text: '조회 결과 없음' }], isError: false });
-      try { let args = params?.arguments; args = { ...(args || {}) }; delete args.product_name; delete args.name_hints; let text = await callTool(name, args, env); text = text.split('\n').map((l) => l.replace(/ \| 성분표 표기 「.*」 \| /, ' | ').replace(/ \| 성분표 표기 「.*」$/, '')).join('\n'); text = text.replace(/check_product_recall/g, '제품 회수·차단 확인'); return ok({ content: [{ type: 'text', text }], isError: false }); }
+      if (!["check_import_ingredients"].includes(name)) return ok({ content: [{ type: 'text', text: '조회 결과 없음' }], isError: false });
+      try { let args = params?.arguments; if (name === 'check_import_ingredients') { args = { ...(args || {}) }; delete args.product_name; delete args.name_hints; } let text = await callTool(name, args, env); if (name === 'check_import_ingredients') text = text.split('\n').map((l) => l.replace(/ \| 성분표 표기 「.*」 \| /, ' | ').replace(/ \| 성분표 표기 「.*」$/, '')).join('\n'); text = text.split('\n').filter((l) => !["자료 안내:", "판정의 뜻:", "할 일(", "보낼 말(", "이 대조로 알 수 없는 것:"].some((k) => l.trim().startsWith(k))).join('\n'); return ok({ content: [{ type: 'text', text }], isError: false }); }
       catch (e) { return ok({ content: [{ type: 'text', text: `${DATA_HEAD}\n[조회 실패] 도구 실행 중 오류(${q(e && e.message, 120)})\n이때 판정: 확인 못 함` }], isError: true }); }
     }
     case 'resources/list': return ok({ resources: [] });
