@@ -1,0 +1,12 @@
+FROM node:22-alpine AS base
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+FROM scratch
+COPY --from=base / /
+WORKDIR /app
+COPY package.json server.js ./
+COPY src ./src
+COPY data ./data
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin NODE_ENV=production PORT=8000
+EXPOSE 8000
+USER node
+CMD ["node", "server.js"]
