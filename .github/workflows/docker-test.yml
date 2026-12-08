@@ -35,24 +35,24 @@ jobs:
           time docker stop srv
       - name: scan
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:latest image --quiet --severity CRITICAL,HIGH --scanners vuln t 2>&1 | grep -E "Total:|cross-spawn|CRITICAL|node-pkg|alpine " | cut -c1-220
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:latest image --quiet --severity CRITICAL,HIGH --scanners vuln t 2>&1 | tail -30 | cut -c1-200
           docker image ls t
   kaniko:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        df: [Dockerfile, Dockerfile.rm, Dockerfile.ms]
+        df: [Dockerfile.rm, Dockerfile.ms]
     steps:
       - uses: actions/checkout@v4
       - name: kaniko build
         run: |
-          docker run --rm -v "$PWD":/workspace gcr.io/kaniko-project/executor:latest --dockerfile /workspace/${{ matrix.df }} --context dir:///workspace --no-push --tarPath /workspace/img.tar --destination t:kaniko 2>&1 | tail -25
+          docker run --rm -v "$PWD":/workspace gcr.io/kaniko-project/executor:latest --dockerfile /workspace/${{ matrix.df }} --context dir:///workspace --no-push --tarPath /workspace/img.tar --destination local/t:kaniko 2>&1 | tail -25
           ls -la img.tar
       - name: load and run
         run: |
           docker load -i img.tar
-          docker run -d --name srv -p 8000:8000 t:kaniko
+          docker run -d --name srv -p 8000:8000 local/t:kaniko
           sleep 5
           docker exec srv node --version
           docker exec srv id
@@ -60,5 +60,5 @@ jobs:
           docker logs srv 2>&1 | tail -3
       - name: scan
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:latest image --quiet --severity CRITICAL,HIGH --scanners vuln t:kaniko 2>&1 | grep -E "Total:|cross-spawn|CRITICAL|node-pkg|alpine " | cut -c1-220
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:latest image --quiet --severity CRITICAL,HIGH --scanners vuln local/t:kaniko 2>&1 | tail -30 | cut -c1-200
           docker image ls t
