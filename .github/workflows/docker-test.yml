@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        df: [Dockerfile.ms]
+        df: [Dockerfile]
     steps:
       - uses: actions/checkout@v4
       - name: build
@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        df: [Dockerfile.rm, Dockerfile.ms]
+        df: [Dockerfile]
     steps:
       - uses: actions/checkout@v4
       - name: kaniko build
