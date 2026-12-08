@@ -17,16 +17,16 @@ jobs:
         run: docker build -f ${{ matrix.df }} -t t .
       - name: run
         run: |
-          docker run -d --name s -p 8000:8000 t
+          docker run -d --name srv -p 8000:8000 t
           sleep 5
-          docker exec s node --version
-          docker exec s id
+          docker exec srv node --version
+          docker exec srv id
           call() { curl -s -m 30 -X POST localhost:8000/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d "$1"; }
           call '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | head -c 400; echo
           call '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | grep -o '"name":"[a-z_]*"' | tr '\n' ' '; echo
           call '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_import_ingredients","arguments":{"label_text":"Melatonin 5 mg, Bacopa monnieri 300 mg, Vitamin C 500 mg"}}}' | head -c 700; echo
           call '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"check_product_list","arguments":{"items":["Carbamide Forte Melatonin 10mg","Solgar Vitamin C 1000mg"]}}}' | head -c 700; echo
-          docker logs s 2>&1 | tail -5
+          docker logs srv 2>&1 | tail -5
       - name: scan
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:latest image --quiet --severity CRITICAL,HIGH --scanners vuln t 2>&1 | tail -60
