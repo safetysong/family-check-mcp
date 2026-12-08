@@ -88,7 +88,7 @@ const DRUGS = [['diclofenac', '디클로페낙'], ['dexamethasone', '덱사메�
   ['chloramphenicol', '클로람페니콜'], ['noopept', '누펩트'], ['galantamine', '갈란타민'], ['psilocyn', '실로신']];
 // 12/09 시험지 3: 자료의 사유 칸에 영어 한 가지로만 적힌 갈래는 한자·한글 표기를 못 찾음(「半夏」) → 기록 5건 이상인 것에 다른 표기를 붙임
 CUR.push(
-  ['반하', 'Pinellia', ['pinellia', '半夏', 'ban xia', 'banxia', 'ハンゲ', /(?<![가-힣])반하(?![가-힣])/]],
+  ['반하', 'Pinellia', ['pinellia', '半夏', 'ban xia', 'banxia', /ハンゲ(?!ー)/,/(?<![가-힣])반하(?![가-힣])/]],
   ['지모', 'Anemarrhena', [/anemarrhen+ae?/, '知母', 'zhi mu', 'zhimu', /(?<![가-힣])지모(?![가-힣])/]],
   ['석류나무 껍질', 'Pomegranate Bark', [/pomegranate (?:root )?bark/, '석류나무 껍질', '석류근피', '石榴根皮']],
   ['마편초(버베인)', 'Vervain', ['vervain', 'verbena officinalis', '마편초', '馬鞭草', '马鞭草', 'バーベイン']],
@@ -115,14 +115,17 @@ const NEG = '(?:\\bno|\\bnever any|free of|free from|without|excludes?|excluding
 const NEG_ZH = '(?:不含有?|未添加|不添加|无添加|無添加|零添加|未检出|未檢出|未使用|不使用)';
 const NOT_BEFORE = new RegExp('(?:' + NEG + '|\\bnon|\\bzero|(?<![\\d.,])0[ \\t]*%|' + NEG_ZH + ')[ \\t-]*:?[ \\t]*$');
 // 없다는 말 뒤에 이름을 「、」「和」「及」로 이어 늘어놓은 것(이름마다 16자 안, 여덟 개까지)
-const NOT_LIST_ZH = new RegExp(NEG_ZH + '(?:[一-鿿a-z0-9 \\t-]{1,16}[、和及与或]){1,8}[ \\t]*$');
+// 12/09 코드 검토: 이름 글자에 잇는 글자(和及与或)가 들어가면 쪼개는 길이 겹쳐 「不含和和和…」 같은 글에 몇 초씩 걸림 → 이름 글자에서 잇는 글자를 뺌
+const NOT_LIST_ZH = new RegExp(NEG_ZH + '(?:(?:(?![和及与或])[一-鿿a-z0-9 \\t-]){1,16}[、和及与或]){1,8}[ \\t]*$');
+// 「褪黑素、西地那非未检出」처럼 「、」로 이은 이름 뒤의 未检出(쉼표를 넘어가면 「成分:褪黑素,重金属未检出」의 성분까지 지움)
+const NOT_TAIL_ZH = /^(?:[、和及与](?:(?![和及与])[一-鿿a-z0-9 \t-]){1,16}){0,8}[ \t]*(?:均|皆)?(?:未检出|未檢出)/;
 // 「Contains no melatonin, yohimbe or senna」「Free of: melatonin, senna」처럼 없다고 적은 줄에 이름이 여럿 이어진 것(사이에 함량 숫자가 없을 때만, 뒤에 함량이 붙은 성분은 남김)
 // 사이의 숫자는 함량(「5 mg」)일 때만 끊음(「Does not contain 5-HTP, yohimbe」의 5는 이름의 일부)
 const NOT_LIST = new RegExp(NEG + '[ \\t]*:?[ \\t]+(?:[^.;\\n\\d]|\\d+(?![\\d.,]*[ \\t]*(?:mg|mcg|µg|μg|g|iu|ml|%)(?![a-z])))' + '{0,80}$');
 // 우리말·일본어는 이름을 늘어놓고 맨 뒤에 없다는 말을 붙임(「メラトニン・ヨヒンベ不使用」「멜라토닌, 실데나필, 타다라필 불검출」)
 // 가운뎃점·빗금·「및」으로 이은 것은 무첨가류 모두, 쉼표로 이은 것은 「불검출」(시험해서 안 나왔다는 말)일 때만(「멜라토닌, 테아닌, 설탕 무첨가」의 멜라토닌은 성분이라 남김)
 const NOT_TAIL = /^(?:[ \t]*(?:[・·\/&]|및|와|과|や|と)[ \t]*[^\s,、。.;:\d・·\/]{1,20}){1,8}[ \t]*(?:은|는|이|가|を|は|が)?[ \t]*(?:무첨가|미함유|미포함|불포함|무함유|미첨가|미사용|불검출|不使用|無添加|不含|フリー|含まれていません|含まない|free\b)/;
-const NOT_TAIL_TEST = /^[^.。;\n\d]{0,80}?(?:불검출|검출되지[ \t]*않|검출[ \t]*안[ \t]*됨|不検出|検出されず|検出せず|未检出|未檢出|not detected|none detected)/;
+const NOT_TAIL_TEST = /^[^.。;\n\d]{0,80}?(?:불검출|검출되지[ \t]*않|검출[ \t]*안[ \t]*됨|不検出|検出されず|検出せず|not detected|none detected)/;
 // 일본어는 없다는 말이 문장 끝에 옴(「シルデナフィル等の医薬品成分は含まれていません」), 이름을 「、」로 늘어놓은 뒤에 와도 같음(사이에 함량 숫자가 없을 때만)
 const NOT_TAIL_JA = /^(?:[、・][^。、,\n\d]{1,20}){0,6}[^。、,\n\d]{0,30}?(?:含まれていません|含まれておりません|含みません|含まない|使用していません|使用しておりません|配合していません|入っていません)/;
 // 우리말·일본어는 없다는 말이 뒤에 옴(「멜라토닌을 넣지 않은」「メラトニンは含まれていません」)
@@ -130,13 +133,14 @@ const NOT_TAIL_JA = /^(?:[、・][^。、,\n\d]{1,20}){0,6}[^。、,\n\d]{0,30}?
 const FORM_KO = '(?:[ \\t]*(?:추출물|추출분말|추출액|추출|분말|가루|뿌리|잎|오일|성분|나무|열매|껍질|씨앗|줄기|エキス末|エキス|抽出物)){0,2}';
 const NOT_AFTER_KO = new RegExp('^' + FORM_KO + /[ \t]*(?:\([^)]{0,20}\))?[ \t]*(?:(?:이|가|은|는|을|를|도)[ \t]*)?(?:미포함|불포함|무함유|미첨가|미사용|無[ \t]*첨가|없는|없음|없습니다|없어요|(?:들어[ \t]*있|넣|쓰|사용하|첨가하|함유하|포함하)지[ \t]*않|(?:は|を|が)?[ \t]*(?:含まれていません|含まない|含みません|使用していません|配合していません))/.source);
 // 함량이 0으로 적힌 것(「Melatonin: 0 mg」「멜라토닌 0mg」), 0.5 mg은 아님
-const ZERO_AFTER = /^[ \t]*:?[ \t]*\(?[ \t]*(?:0(?:\.0+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|%|밀리그램)(?![a-z])|none\b)/;
+const ZERO_AFTER = /^[ \t]*:?[ \t]*\(?[ \t]*(?:0(?:\.0+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|%|밀리그램|毫克|微克|克|ミリグラム)(?![a-z])|none\b)/;
 // 성분이 아니라 효능 글에 나온 이름(「supports healthy testosterone levels」「natural source of melatonin」)도 뺌
 const CLAIM_BEFORE = /(?:supports|promotes|boosts|maintains|(?:support|promote|boost|maintain)[ \t]+(?:healthy|natural|normal|your|the)|naturally occurring|natural source of|production of|levels of|alternative to)[ \t]+(?:[a-z'-]+[ \t]+){0,4}$/;
 const CLAIM_AFTER = /^[ \t]*(?:production|levels?|synthesis|booster|alternative|rhythm|cycle|release|secretion)/;
 // 바로 뒤에 함량이 붙어 있으면 효능 글이 아니라 성분 줄
 // 문장이 끝난 뒤(「yohimbe. Magnesium 100 mg」)의 함량은 다른 성분 것이라 안 봄
-const DOSE_AFTER = /^(?:[^,;\n.。]|\.(?=\d))*?\d+(?:[.,]\d+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|밀리그램)(?![a-z])/;
+// 12/09 코드 검토: 중국어·일본어 함량 단위(毫克·克·ミリグラム)가 없어 「不含防腐剂、褪黑素 3毫克」의 성분을 없다는 말로 지움 → 단위 더함
+const DOSE_AFTER = /^(?:[^,;\n.。]|\.(?=\d))*?\d+(?:[.,]\d+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|밀리그램|마이크로그램|毫克|微克|克|毫升|ミリグラム|マイクログラム)(?![a-z])/;
 const NOT_AFTER = new RegExp('^' + FORM_KO + /[ \t]*[-:：]?[ \t]*(?:free\b(?![ \t-]*form)|not[ \t]+(?:included|added|present|detected|used)|무첨가|불검출|없음|미함유|프리(?![가-힣])|無添加|不使用|不含|フリー|未检出|未檢出|未添加|零添加)/.source);
 // 대마씨 식품(헴프 시드 오일·대마씨유)은 대마 성분으로 세지 않음
 const HEMP_FOOD = /seeds?|hearts?|hemp[ \t]*(?:milk|flour|protein)|씨|종자|시드/;
@@ -219,7 +223,7 @@ export function checkImportIngredients(a) {
     const pre = t.slice(Math.max(0, i - 100), i), post = t.slice(j, j + 40);
     if (ZERO_AFTER.test(post) || NOT_BEFORE.test(pre) || NOT_AFTER.test(post) || NOT_AFTER_KO.test(post)) return true;
     const dose = DOSE_AFTER.test(post);
-    if ((NOT_LIST.test(pre) || NOT_LIST_ZH.test(pre) || NOT_TAIL.test(post) || NOT_TAIL_JA.test(post) || NOT_TAIL_TEST.test(t.slice(j, j + 90))) && !dose) return true;
+    if ((NOT_LIST.test(pre) || NOT_LIST_ZH.test(pre) || NOT_TAIL.test(post) || NOT_TAIL_JA.test(post) || NOT_TAIL_ZH.test(post) || NOT_TAIL_TEST.test(t.slice(j, j + 90))) && !dose) return true;
     return (CLAIM_BEFORE.test(pre) || CLAIM_AFTER.test(post)) && !dose;
   };
   for (const G of B.groups) {
@@ -230,7 +234,12 @@ export function checkImportIngredients(a) {
       if (skip(i, j)) continue;
       if (G.en === 'Cannabinoids' && /^(?:hemp|cannabi|대마|헴프)/.test(m[0]) && HEMP_FOOD.test(around(t, i, j))) continue;
       // 커피열매 껍질(cascara)은 카스카라 사그라다(갈매나무 껍질)와 다른 것
-      if (G.en === 'Cascara Sagrada' && /^(?:cascara|카스카라)$/.test(m[0]) && COFFEE.test(t.slice(Math.max(0, i - 90), j + 50)) && !SAGRADA.test(t.slice(Math.max(0, i - 90), j + 50))) continue;
+      // 12/09 코드 검토: 넓은 창으로 보면 옆 성분의 coffee 때문에 진짜 카스카라(「Cascara 200mg, Green Coffee Bean 400mg」)를 지움
+      // → 같은 성분 덩이 안에 coffee·cherry가 있거나, 괄호 속 딴 이름 「(cascara)」이고 바로 앞 90자에 있을 때만 뺌
+      if (G.en === 'Cascara Sagrada' && /^(?:cascara|카스카라)$/.test(m[0])) {
+        const chunk = around(t, i, j), paren = t[i - 1] === '(' && t[j] === ')';
+        if (!SAGRADA.test(chunk) && (COFFEE.test(chunk) || (paren && COFFEE.test(t.slice(Math.max(0, i - 90), i))))) continue;
+      }
       found = { i, j }; break;
     }
     if (!found && G.cs && same) { const c = G.cs.exec(src); if (c && !skip(c.index, c.index + c[0].length)) found = { i: c.index, j: c.index + c[0].length }; }

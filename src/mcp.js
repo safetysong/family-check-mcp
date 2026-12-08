@@ -375,7 +375,9 @@ const near1 = (a, b) => {
 // 상표가 아닌 꾸밈말(품목 맨 앞에 와도 상표로 안 봄)
 const LEAD_SKIP = /^(?:국산|국내산|수입산|유기농|무농약|친환경|햇|전통|수제|프리미엄|냉동|냉장|저온압착|해외직구|직구|정품|대용량|무료배송|특가|신상|새상품)$/;
 // 한자·가나 글자열(4자 이상), 회사 꼴 말과 흔한 판매 문구는 뺌
-const CJK_RUN = /[ぁ-ヿ一-鿿々]{4,}/g, CJK_HAS = /[ぁ-ヿ一-鿿]/, CJK_STOP = /^(?:株式会社|有限公司|有限会社|日本直送|送料無料|健康食品|栄養補助食品|サプリメント|ダイエット|保健食品)$/;
+const CJK_RUN = /[ぁ-ヿ一-鿿々]{4,}/g, CJK_ANY = /[ぁ-ヿ一-鿿々]+/g, CJK_CH = /[ぁ-ヿ一-鿿々]/g, CJK_HAS = /[ぁ-ヿ一-鿿]/;
+// 흔한 원료·제품 종류 이름은 이름 대조에 안 씀(「グルコサミン」 하나로 남의 회사 기록이 후보로 뜸, 12/09 코드 검토)
+const CJK_STOP = /^(?:株式会社|有限公司|有限会社|日本直送|送料無料|健康食品|栄養補助食品|栄養機能食品|サプリメント|ダイエット|保健食品|(?:マルチ)?(?:ビタミン|ミネラル)|グルコサミン|コンドロイチン|マグネシウム|カルシウム|コラーゲン|プロテイン|ヒアルロン酸|プラセンタ|ビフィズス菌|ブルーベリー|フィッシュオイル|イソフラボン|アミノ酸|にんにく卵黄|维生素|維生素|胶原蛋白|膠原蛋白|蛋白质粉|蛋白質粉|葡萄籽|深海鱼油|深海魚油)$/;
 const cjkOf = (s) => String(s || '').replace(/\s+/g, '');
 // 기록 이름의 글자 낱말(「and」와 숫자로 시작하는 낱말은 뺌)이 둘 이상이고 모두 품목 낱말에 있는지
 const nameWordsIn = (x, itT) => {
@@ -433,18 +435,37 @@ async function checkProductList(a, env) {
     // → 기록 이름의 한자·가나 글자열(4자 이상)이 품목에 그대로 있고 그런 제품이 셋 이하일 때 후보, 만든 곳까지 품목에 있고 한 제품뿐이면 대상
     const runs = (items[i].match(CJK_RUN) || []).filter((r) => !CJK_STOP.test(r));
     if (runs.length) {
-      const mkIn = (x) => hasMaker(x, itK, itT, true) || runs.some((r) => cjkOf(x.m).includes(r));
-      // 품목에 그 기록에 없는 다른 한자·가나 낱말(상표일 때가 많음)이 있고 기록의 만든 곳은 품목에 없으면 남의 회사 제품으로 보고 뺌(「オリヒロ マルチビタミン」 ↔ 남의 「… マルチビタミン」 기록)
-      const got = cjPool.filter((x) => runs.some((r) => x._cj.includes(r)) && (mkIn(x) || !runs.some((r) => !x._cj.includes(r) && !cjkOf(x.m).includes(r))));
-      const grp = new Set(got.map(grpOf));
-      if (got.length && grp.size <= 3) {
-        const sure = got.filter(mkIn);
-        if (grp.size === 1 && sure.length) hit.push({ no, name, recs: sure.slice(0, 1), part: true }); else need.push({ no, name, recs: got.slice(0, 3), cjk: true });
+      // 12/09 코드 검토: 만든 곳 이름만 맞아도 대상이 됨(「井藤漢方製薬 青汁」 → 같은 회사의 다른 제품 기록), 흔한 낱말 하나로 같은 회사 다른 제품이 대상이 됨
+      // → 이름에서 맞은 글자열은 만든 곳 이름에 든 것을 빼고 셈, 대상은 그 글자열이 기록 이름(괄호 밖, 만든 곳 글자 빼고)의 한자·가나 60% 이상이고 이름의 영어 낱말도 모두 품목에 있을 때만
+      const latI = [...itT].filter((w) => /^[a-z]{3,}$/.test(w));
+      const cand = [];
+      for (const x of cjPool) {
+        const mk = cjkOf(x.m), nr = runs.filter((r) => x._cj.includes(r) && !mk.includes(r));
+        if (!nr.length) continue;
+        const mkOk = hasMaker(x, itK, itT, true) || runs.some((r) => mk.includes(r));
+        // 다른 상표로 보이는 것: 품목에 기록에 없는 한자·가나 낱말이 있거나, 품목의 영어 낱말이 기록 이름·만든 곳 어디에도 없음(「DHC グルコサミン」 ↔ 남의 「… グルコサミン」 기록)
+        const lw = x._law || (x._law = new Set(wtoks(x.n + ' ' + (x.m || '')).filter((w) => /^[a-z]{3,}$/.test(w))));
+        if (!mkOk && (runs.some((r) => !x._cj.includes(r) && !mk.includes(r)) || (latI.length && lw.size && !latI.some((w) => lw.has(w))))) continue;
+        if (x._cjo === undefined) {
+          const out = x.n.replace(/[(（][^)）]*[)）]/g, ' ');
+          let nm = cjkOf(out); for (const r of mk.match(CJK_ANY) || []) if (r.length >= 2) nm = nm.split(r).join('');
+          x._cjo = { n: (nm.match(CJK_CH) || []).length, lat: wtoks(out).filter((w) => /^[a-z]{3,}$/.test(w)) };
+        }
+        const cov = x._cjo.n ? Math.min(1, nr.reduce((a, r) => a + r.length, 0) / x._cjo.n) : 0;
+        cand.push({ x, sure: mkOk && cov >= 0.6 && x._cjo.lat.every((w) => itT.has(w)) });
+      }
+      const grp = new Set(cand.map((c) => grpOf(c.x)));
+      if (cand.length && grp.size <= 3) {
+        const sure = cand.filter((c) => c.sure).map((c) => c.x);
+        if (grp.size === 1 && sure.length) hit.push({ no, name, recs: sure.slice(0, 1), part: true }); else need.push({ no, name, recs: cand.slice(0, 3).map((c) => c.x), cjk: true });
         continue;
       }
     }
     // 만든 곳이 품목에 분명히 있고, 그 회사 기록 이름의 낱말이 순서와 상관없이 품목에 모두 있는 것(「Football Fuel … Pre-Fuel Max (Lemon & Lime)」 ↔ 기록 「pre-fuel max lemon and lime」)
-    const mine = mkPool.filter((x) => { const f = mkWords(x)[0]; return f && itT.has(f) && !x._g && hasMaker(x, itK, itT, true) && nameWordsIn(x, itT); });
+    // 이름에 붙은 함량 숫자가 다른 것(기록 「… 250ppm」 ↔ 품목 「… 50ppm」)은 다른 제품이라 대상으로 안 올림(12/09 코드 검토)
+    const itNum = [...itT].map((w) => w.match(/^(\d+)([a-z]+)$/)).filter(Boolean);
+    const numClash = (x) => (x._nu || (x._nu = wtoks(x.n).map((w) => w.match(/^(\d+)([a-z]+)$/)).filter(Boolean))).some((r) => itNum.some((q) => q[2] === r[2]) && !itNum.some((q) => q[2] === r[2] && q[1] === r[1]));
+    const mine = mkPool.filter((x) => { const f = mkWords(x)[0]; return f && itT.has(f) && !x._g && hasMaker(x, itK, itT, true) && nameWordsIn(x, itT) && !numClash(x); });
     if (mine.length && new Set(mine.map(grpOf)).size === 1) { hit.push({ no, name, recs: mine.slice(0, 1), part: true }); continue; }
     // 품목의 우리말 낱말 소리 뼈대(3자 이상): 상표만 맞은 후보를 거를 때 씀(소리 후보 자체는 거르지 않음, 12/09 시험: 거르면 소리로 맞힌 기록 2건을 잃음)
     const krW = (items[i].match(/[가-힣]+/g) || []).map(hangulBone).filter((b) => b.length >= 3);
@@ -484,7 +505,6 @@ async function checkProductList(a, env) {
     const brandOnly = (x) => { const mw = mkWords(x), f = wtoks(x.n)[0]; for (const w of itT) if (w.length >= 2 && wset(x).has(w) && w !== f && !mw.includes(w)) return false; return true; };
     const inside2 = inside.filter((x) => !x._sb || /[가-힣]/.test(x.n) || !brandOnly(x) || !krW.length || soundAlso(x));
     if (inside2.length) { need.push({ no, name, recs: inside2.slice(0, 3) }); continue; }
-    if (inside.length) { lose(); continue; }
     const lead = (bare.match(/[가-힣]{2,}/g) || []).map(rnorm).find((w) => !LEAD_SKIP.test(w)) || '';
     const keep = recs.filter((x) => {
       if (V.some((v) => partOf(v, x))) return false;
