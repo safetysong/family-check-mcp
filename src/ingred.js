@@ -113,7 +113,8 @@ const ZERO_AFTER = /^[ \t]*:?[ \t]*\(?[ \t]*(?:0(?:\.0+)?[ \t]*(?:mg|mcg|µg|μg
 const CLAIM_BEFORE = /(?:supports|promotes|boosts|maintains|(?:support|promote|boost|maintain)[ \t]+(?:healthy|natural|normal|your|the)|naturally occurring|natural source of|production of|levels of|alternative to)[ \t]+(?:[a-z'-]+[ \t]+){0,4}$/;
 const CLAIM_AFTER = /^[ \t]*(?:production|levels?|synthesis|booster|alternative|rhythm|cycle|release|secretion)/;
 // 바로 뒤에 함량이 붙어 있으면 효능 글이 아니라 성분 줄
-const DOSE_AFTER = /^[^,;\n]{0,25}?\d+(?:[.,]\d+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|밀리그램)(?![a-z])/;
+// 문장이 끝난 뒤(「yohimbe. Magnesium 100 mg」)의 함량은 다른 성분 것이라 안 봄
+const DOSE_AFTER = /^(?:[^,;\n.。]|\.(?=\d))*?\d+(?:[.,]\d+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|밀리그램)(?![a-z])/;
 const NOT_AFTER = /^[ \t]*-?[ \t]*(?:free\b(?![ \t-]*form)|무첨가|불검출|없음|미함유|프리(?![가-힣])|無添加|不使用|不含|フリー)/;
 // 대마씨 식품(헴프 시드 오일·대마씨유)은 대마 성분으로 세지 않음
 const HEMP_FOOD = /seeds?|hearts?|hemp[ \t]*(?:milk|flour|protein)|씨|종자|시드/;
