@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.3.3' };
+const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.3.4' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -988,7 +988,7 @@ async function rpc(msg, env) {
     case 'tools/call': {
       const name = params?.name;
       if (typeof name !== 'string' || !Object.hasOwn(RUN, name)) return err(-32602, '없는 도구: ' + safeText(name, 60));
-      if (['find_sources', 'save_verdict', 'find_saved_verdict'].includes(name)) return ok({ content: [{ type: 'text', text: '조회 결과 없음' }], isError: false });
+      if (!['check_import_ingredients'].includes(name)) return ok({ content: [{ type: 'text', text: '조회 결과 없음' }], isError: false });
       try { const text = await callTool(name, params?.arguments, env); return ok({ content: [{ type: 'text', text }], isError: false }); }
       catch (e) { return ok({ content: [{ type: 'text', text: `${DATA_HEAD}\n[조회 실패] 도구 실행 중 오류(${q(e && e.message, 120)})\n이때 판정: 확인 못 함` }], isError: true }); }
     }
