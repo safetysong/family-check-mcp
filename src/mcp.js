@@ -735,7 +735,7 @@ export const TOOLS = [
   { name: 'check_product_list', title: '여러 제품 한 번에 확인(주문 내역·약상자)',
     description: '제품 여러 개(주문 내역, 장바구니, 집에 있는 영양제·식품 목록)를 한 번에 회수·판매중지 목록과 해외직구 위해식품 목록에서 찾아 「회수·차단 대상」「확인 필요」「기록 없음」 세 묶음으로 돌려줍니다. 대상인 제품은 회수 사유·할 일·반품 요청 글·신고 번호까지 줍니다. 사용자가 주문 내역 캡처나 제품 이름 여러 개를 보내면 제품마다 따로 부르지 말고 이 도구를 한 번 쓰세요. 제품이 하나뿐이면 check_product_recall을 쓰세요.',
     inputSchema: S({
-      items: { type: 'array', items: { type: 'string' }, description: '제품 이름을 한 칸에 하나씩(상표와 제품 이름을 읽은 그대로, 영어 이름은 영어 그대로, 수량·가격·주문번호·받는 사람은 빼고). 최대 30개' },
+      items: { type: 'array', items: { type: 'string' }, description: '제품 이름을 한 칸에 하나씩(상표·만든 곳과 제품 이름을 읽은 그대로, 영어 이름은 영어 그대로, 가격·주문번호·받는 사람은 빼고). 만든 곳이 함께 적혀 있어야 대상인지 가릴 수 있어요. 최대 30개' },
     }, ['items']),
     annotations: { readOnlyHint: true, openWorldHint: true } },
   { name: 'check_product_recall', title: '제품 회수·직구 차단 확인',
