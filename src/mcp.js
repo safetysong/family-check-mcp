@@ -365,11 +365,24 @@ const phraseN = (R, k) => {
   if (!PHRASE_N.has(k)) { let c = 0; for (const y of R.all) if (y._n && y._n.includes(k)) c++; for (const y of JIK) if (y._n && y._n.includes(k)) c++; if (PHRASE_N.size > 5000) PHRASE_N.clear(); PHRASE_N.set(k, c); }
   return PHRASE_N.get(k);
 };
+// 상표가 아닌 꾸밈말(품목 맨 앞에 와도 상표로 안 봄)
+const LEAD_SKIP = /^(?:국산|국내산|수입산|유기농|무농약|친환경|햇|전통|수제|프리미엄|냉동|냉장|저온압착|해외직구|직구|정품|대용량|무료배송|특가|신상|새상품)$/;
+// 한자·가나 글자열(4자 이상), 회사 꼴 말과 흔한 판매 문구는 뺌
+const CJK_RUN = /[ぁ-ヿ一-鿿々]{4,}/g, CJK_HAS = /[ぁ-ヿ一-鿿]/, CJK_STOP = /^(?:株式会社|有限公司|有限会社|日本直送|送料無料|健康食品|栄養補助食品|サプリメント|ダイエット|保健食品)$/;
+const cjkOf = (s) => String(s || '').replace(/\s+/g, '');
+// 기록 이름의 글자 낱말(「and」와 숫자로 시작하는 낱말은 뺌)이 둘 이상이고 모두 품목 낱말에 있는지
+const nameWordsIn = (x, itT) => {
+  const w = x._lw || (x._lw = [...new Set(wtoks(x.n))].filter((t) => /[a-z가-힣]/.test(t) && !/^\d/.test(t) && t !== 'and'));
+  if (w.length < 2 && !(w.length === 1 && w[0].length >= 6 && (wordDF().get(w[0]) || 0) <= 3)) return false;
+  return w.every((t) => itT.has(t));
+};
 async function checkProductList(a, env) {
   const all = [].concat(a.items || []).map((s) => String(s || '').trim().slice(0, 200)).filter(Boolean), items = all.slice(0, 30);
   if (!items.length) return '[결과: 품목 없음] 확인할 제품 이름이 없어요. 주문 내역이나 사진에서 읽은 제품 이름을 한 줄에 하나씩 items에 넣어 주세요(최대 30개).';
   const R = await recallLists(env);
   const hit = [], need = [], miss = [], fail = [];
+  const mkPool = R.all.concat(JIK);
+  const cjPool = mkPool.filter((x) => (x._cj === undefined ? (x._cj = CJK_HAS.test(x.n) ? cjkOf(x.n) : '') : x._cj));
   for (let i = 0; i < items.length; i++) {
     const o = {}, no = i + 1, name = cut(items[i], 60);
     // 찾을 이름 갈래: 읽은 그대로, 수량 뗀 것, 한글·영어가 섞였으면 영어만·한글만(주문 내역은 「Himalayan Institute Chyawanprash 데일리…」처럼 섞여 나옴)
@@ -386,13 +399,36 @@ async function checkProductList(a, env) {
     try { await checkProductRecall({ product_names: names }, env, o); } catch (e) { fail.push({ no, name }); continue; }
     // 12/08 재검토: 이름만 같은 기록을 바로 「대상」으로 세면 「명란젓」「Safflower Oil」 같은 흔한 이름이 남의 회사 기록으로 대상이 됨
     // → 품목 글에 그 기록의 만든 곳(상표 첫 낱말)이 있을 때만 대상, 없으면 「확인 필요」(바코드·기록번호로 맞은 것은 그대로 대상)
+    // 만든 곳은 다듬기 전 글에서 봄(「[토종마을] 청양 구기자」처럼 상표가 꺾쇠 안에 적힌 주문 내역이 많음)
+    const itK = rnorm(items[i]), itT = new Set(wtoks(items[i]));
     if (o.kind === 'hit' && o.byName) {
-      const x = o.recs[0], ik = rnorm(full), it = new Set(wtoks(full));
+      const x = o.recs[0], ik = itK, it = itT;
       const direct = [full, bare].some((v) => { const k = rnorm(v); return k === x._n || k + 's' === x._n || x._n + 's' === k; });
       if (hasMaker(x, ik, it, true)) hit.push({ no, name, recs: [x], byName: true }); else need.push({ no, name, recs: [x], same: direct, weak: !direct });
       continue;
     }
     if (o.kind === 'hit') { hit.push({ no, name, recs: o.recs.slice(0, 2) }); continue; }
+    // 12/09 시험지 3: 한자·가나로 적힌 이름(「特效枣仁安眠丸」「カロリッツ」)은 글자 다듬기에서 가나가 빠져 못 찾음
+    // → 기록 이름의 한자·가나 글자열(4자 이상)이 품목에 그대로 있고 그런 제품이 셋 이하일 때 후보, 만든 곳까지 품목에 있고 한 제품뿐이면 대상
+    const runs = (items[i].match(CJK_RUN) || []).filter((r) => !CJK_STOP.test(r));
+    if (runs.length) {
+      const mkIn = (x) => hasMaker(x, itK, itT, true) || runs.some((r) => cjkOf(x.m).includes(r));
+      // 품목에 그 기록에 없는 다른 한자·가나 낱말(상표일 때가 많음)이 있고 기록의 만든 곳은 품목에 없으면 남의 회사 제품으로 보고 뺌(「オリヒロ マルチビタミン」 ↔ 남의 「… マルチビタミン」 기록)
+      const got = cjPool.filter((x) => runs.some((r) => x._cj.includes(r)) && (mkIn(x) || !runs.some((r) => !x._cj.includes(r) && !cjkOf(x.m).includes(r))));
+      const grp = new Set(got.map(grpOf));
+      if (got.length && grp.size <= 3) {
+        const sure = got.filter(mkIn);
+        if (grp.size === 1 && sure.length) hit.push({ no, name, recs: sure.slice(0, 1), part: true }); else need.push({ no, name, recs: got.slice(0, 3), cjk: true });
+        continue;
+      }
+    }
+    // 만든 곳이 품목에 분명히 있고, 그 회사 기록 이름의 낱말이 순서와 상관없이 품목에 모두 있는 것(「Football Fuel … Pre-Fuel Max (Lemon & Lime)」 ↔ 기록 「pre-fuel max lemon and lime」)
+    const mine = mkPool.filter((x) => { const f = mkWords(x)[0]; return f && itT.has(f) && !x._g && hasMaker(x, itK, itT, true) && nameWordsIn(x, itT); });
+    if (mine.length && new Set(mine.map(grpOf)).size === 1) { hit.push({ no, name, recs: mine.slice(0, 1), part: true }); continue; }
+    // 품목의 우리말 낱말 소리 뼈대(3자 이상): 상표만 맞은 후보를 거를 때 씀(소리 후보 자체는 거르지 않음, 12/09 시험: 거르면 소리로 맞힌 기록 2건을 잃음)
+    const krW = (items[i].match(/[가-힣]+/g) || []).map(hangulBone).filter((b) => b.length >= 3);
+    // 상표 소리(만든 곳·기록 이름 첫 낱말)는 근거로 안 침
+    const soundAlso = (x) => { if (!x._sb) return false; const b1 = x._b1 === undefined ? (x._b1 = latinBone(wtoks(x.n)[0] || '')) : x._b1, fb = (x._fb || []).concat(b1 ? [b1] : []); return krW.some((b) => x._sb.includes(b) && !fb.some((q) => q.includes(b) || b.includes(q))); };
     if (o.kind === 'sound') { need.push({ no, name, recs: o.recs.slice(0, 2), sound: true }); continue; }
     if (o.kind !== 'pick') { miss.push({ no, name }); continue; }
     // 후보를 다시 거름(한 번에 여러 개를 볼 때는 엉뚱한 후보가 쌓이면 못 씀), 이름 갈래마다 따로 봄
@@ -417,17 +453,27 @@ async function checkProductList(a, env) {
     const recs = o.recs.filter((x) => !x._g);
     // 12/08 재검토 뒤 고침: 대상은 이름과 만든 곳이 함께 맞을 때만(낱말을 덜어 낸 「Flat Tummy Cleanse」가 「Flat Tummy Weekend Cleanse」 기록으로 대상이 되지 않게)
     // 이름: 기록 이름이 보낸 이름에 통째로 들었거나, 보낸 낱말이 모두 기록 낱말이고 기록의 글자 낱말(함량 숫자 말고)을 빠뜨리지 않은 것
-    const itK = rnorm(full), itT = new Set(wtoks(full));
     const lettersIn = (v, x) => { for (const w of wset(x)) if (/[a-z가-힣]/.test(w) && !/^\d/.test(w) && !v.wt.includes(w)) return false; return true; };
     const whole = recs.filter((x) => hasMaker(x, itK, itT, true) && V.some((v) => !v.head && ((x._n.length >= 3 && v.k.includes(x._n)) || (wordIn(v, x) && lettersIn(v, x)))));
     if (whole.length && new Set(whole.map(grpOf)).size === 1) { hit.push({ no, name, recs: whole.slice(0, 1), part: true }); continue; }
     // 기록 이름(낱말 둘 이상)이 보낸 이름에 통째로 들었고 그 구절이 든 기록이 3건 이하인 것(「Swanson Health Swanson Brain Essentials」처럼 앞에 회사 이름이 붙어 온 것)
     const phrase = (v, x) => !v.head && x._n.length >= 8 && wset(x).size >= 2 && v.k.includes(x._n) && phraseN(R, x._n) <= 3;
     const inside = recs.filter((x) => V.some((v) => wordIn(v, x) || lone(v, x) || rev(v, x) || phrase(v, x) || (partOf(v, x) && v.kk.length * 20 >= side(v, x).length * (v.head ? 14 : 7))));
-    if (inside.length) { need.push({ no, name, recs: inside.slice(0, 3) }); continue; }
+    // 상표만 맞은 후보(품목과 기록에 함께 든 낱말이 상표·만든 곳뿐)는 품목의 다른 우리말 낱말 소리가 기록 이름에 있을 때만 남김(「NusaPure 마그네슘 글리시네이트」 ↔ 같은 상표의 다른 제품 기록)
+    const brandOnly = (x) => { const mw = mkWords(x), f = wtoks(x.n)[0]; for (const w of itT) if (w.length >= 2 && wset(x).has(w) && w !== f && !mw.includes(w)) return false; return true; };
+    const inside2 = inside.filter((x) => !x._sb || /[가-힣]/.test(x.n) || !brandOnly(x) || !krW.length || soundAlso(x));
+    if (inside2.length) { need.push({ no, name, recs: inside2.slice(0, 3) }); continue; }
+    if (inside.length) { miss.push({ no, name }); continue; }
+    const lead = (bare.match(/[가-힣]{2,}/g) || []).map(rnorm).find((w) => !LEAD_SKIP.test(w)) || '';
     const keep = recs.filter((x) => {
       if (V.some((v) => partOf(v, x))) return false;
-      if (V.some((v) => v.ko) && /[가-힣]/.test(x.n)) return true;
+      if (V.some((v) => v.ko) && /[가-힣]/.test(x.n)) {
+        // 12/09 시험지 3: 「오뚜기 옛날 국산 들기름」에 남의 회사 「들기름」 기록이 후보로 뜸
+        // → 기록 이름이 품목 안에 들었는데 품목 맨 앞 낱말(상표 자리, 「국산」 같은 꾸밈말은 건너뜀)이 기록 이름에도 만든 곳에도 없으면 다른 회사 제품으로 보고 뺌
+        const hn = han(x._n), mk = makerKey(x.m);
+        if (mk.length >= 2 && hn.length >= 2 && han(itK).includes(hn) && lead && !hn.includes(lead) && !mk.includes(lead) && !lead.includes(mk)) return false;
+        return true;
+      }
       // 만든 곳은 정식 이름 전체가 아니라 첫 낱말(「Jamieson Laboratories」의 jamieson)만 있어도 됨
       return x._n.length >= 4 && V.some((v) => v.k.includes(x._n) && hasMaker(x, v.k, new Set(v.wt)));
     });
@@ -446,7 +492,7 @@ async function checkProductList(a, env) {
   if (hit.length) t += `\n■ 회수·차단 대상 ${hit.length}개(기록을 그대로 전하세요, 「보낼 말」은 기록 안의 반품·환불 글을 쓰세요)\n` +
     hit.map((h) => `▶ ${h.no}번 「${h.name}」${h.byName ? ' (이름과 만든 곳이 같은 기록이에요, 포장의 바코드·유통기한이 아래와 같은지 확인하라고 한 줄 붙이세요)' : h.part ? ' (보낸 이름에 아래 기록의 이름과 만든 곳이 함께 들어 있어요, 포장의 이름·바코드가 아래와 같은지 확인하라고 한 줄 붙이세요)' : ''}\n` + h.recs.map(recordAnswer).join('\n')).join('\n\n') + '\n';
   if (need.length) t += `\n■ 확인 필요 ${need.length}개(이름이 비슷한 기록이 있어요, 대상이라고 단정하지 말고 후보를 기록번호·만든 곳·바코드와 함께 보여 준 뒤 포장과 같으면 그 기록번호를 보내 달라고 하세요, 받으면 get_recall_record)\n` +
-    need.map((h) => `▶ ${h.no}번 「${h.name}」${h.same ? ' (이름이 글자 그대로 같은 기록이 하나 있어요, 만든 곳은 확인되지 않았어요: 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상이라고 분명히 알려 주세요)' : h.cutName ? ' (보낸 이름이 중간에서 잘려 있어요, 잘린 앞부분과 만든 곳이 같은 기록이에요, 제품 이름 전체가 아래와 같은지 물어보세요)' : h.sound ? ' (영어 이름을 한글로 읽으면 소리가 비슷한 기록이에요, 같은 제품으로 들리지 않으면 「기록 없음」으로 옮기세요)' : h.weak ? ' (이름 일부만 비슷해요, 상표나 제품 종류가 다르면 「기록 없음」으로 옮기세요)' : ''}\n` + h.recs.map((x) => '   - ' + recordLine(x)).join('\n')).join('\n') + '\n';
+    need.map((h) => `▶ ${h.no}번 「${h.name}」${h.same ? ' (이름이 글자 그대로 같은 기록이 하나 있어요, 만든 곳은 확인되지 않았어요: 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상이라고 분명히 알려 주세요)' : h.cjk ? ' (기록 이름의 한자·일본어 표기가 보낸 이름에 그대로 들어 있어요, 만든 곳은 확인되지 않았어요: 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상이라고 분명히 알려 주세요)' : h.cutName ? ' (보낸 이름이 중간에서 잘려 있어요, 잘린 앞부분과 만든 곳이 같은 기록이에요, 제품 이름 전체가 아래와 같은지 물어보세요)' : h.sound ? ' (영어 이름을 한글로 읽으면 소리가 비슷한 기록이에요, 같은 제품으로 들리지 않으면 「기록 없음」으로 옮기세요)' : h.weak ? ' (이름 일부만 비슷해요, 상표나 제품 종류가 다르면 「기록 없음」으로 옮기세요)' : ''}\n` + h.recs.map((x) => '   - ' + recordLine(x)).join('\n')).join('\n') + '\n';
   if (fail.length) t += `\n■ 확인 못 함 ${fail.length}개(조회 중 오류, 다시 보내 달라고 하세요): ` + fail.map((h) => `${h.no}번 ${h.name}`).join(', ') + '\n';
   if (miss.length) t += `\n■ 기록 없음 ${miss.length}개: ` + miss.map((h) => `${h.no}번 ${h.name}`).join(', ') + '\n';
   t += `\n판정 규칙: 첫 줄은 「【판정】 ${n}개 중 회수·차단 대상 ${hit.length}개, 확인 필요 ${need.length}개, 기록 없음 ${miss.length}개」로 쓰세요(「기록 없음」으로 옮긴 것이 있으면 숫자를 고쳐 쓰세요). 대상인 제품부터 번호와 함께 보여 주고, 제품마다 할 일(드시지 않기, 반품·환불)과 보낼 말을 붙이세요. 회수 기록은 유통·소비기한이나 바코드가 적혀 있으면 포장과 같은지 견줘 보라고 하세요(같은 이름이라도 날짜가 다르면 대상이 아닐 수 있어요). 「기록 없음」은 한 줄로 묶어 쓰고 「목록에 없다고 안전하다는 뜻은 아니에요」를 붙이세요. 「안전해요」라고 말하지 마세요. 주문 내역에 이름·주소·전화번호가 보이면 다음부터는 가리고 보내 달라고 한 줄 알려 주세요.`;

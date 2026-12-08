@@ -51,7 +51,7 @@ const CUR = [
   ['피지움', 'Pygeum', ['pygeum', 'prunus africana', '피지움', '파이지움']],
   ['안드로그라피스', 'Andrographis', ['andrographis', 'kalmegh', '안드로그라피스', '천심련']],
   ['찬카 피에드라', 'Chanca Piedra', ['chanca piedra', 'phyllanthus niruri', 'phyllanthus amarus', '찬카 피에드라']],
-  ['대마 성분(CBD·THC 등)', 'Cannabinoids', ['cbd', 'cbn', 'cbg', 'cbda', 'cbga', 'thc', 'thca', 'hhc', 'hhcp', /(?<![a-z])cannabi[a-z]{0,12}(?![a-z])(?![ \t]+(?:sativa[ \t]+)?(?:l\.?[ \t]+)?\(?seed)/, /tetrahydrocannabi[a-z]{0,8}/, /hexahydrocannabi[a-z]{0,8}/, /(?<![a-z])hemp(?![a-z])(?![\s-]*(?:seeds?|hearts?|protein))/, '칸나비디올', '칸나비놀', /대마(?!도|\s*(?:씨|종자))/, /헴프(?!\s*(?:씨|시드|프로틴|단백))/], '국내에서는 마약류(대마)로 다루는 성분이에요'],
+  ['대마 성분(CBD·THC 등)', 'Cannabinoids', ['cbd', 'cbn', 'cbg', 'cbda', 'cbga', 'thc', 'thca', 'hhc', 'hhcp', /(?<![a-z])cannabi[a-z]{0,12}(?![a-z])(?![ \t]+(?:sativa[ \t]+)?(?:l\.?[ \t]+)?\(?seed)/, /tetrahydrocannabi[a-z]{0,8}/, /hexahydrocannabi[a-z]{0,8}/, /(?<![a-z])hemp(?![a-z])(?![\s-]*(?:seeds?|hearts?|protein))/, /[카칸캐][나너]비(?:디올|놀|노이드|게롤|크로멘)/, 'カンナビジオール', 'カンナビノイド', 'カンナビノール', '大麻二酚', '大麻酚', '四氢大麻酚', '四氫大麻酚', /대마(?!도|\s*(?:씨|종자))/, /헴프(?!\s*(?:씨|시드|프로틴|단백))/], '국내에서는 마약류(대마)로 다루는 성분이에요'],
   ['시티콜린', 'Citicoline', ['citicoline', 'cdp choline', 'cognizin', '시티콜린', /cytidine[ ]*(?:5'?[ -]*)?diphosph(?:o|ate)?[ -]*choline/, 'シチコリン', '胞磷胆碱', '胞二磷胆碱'], MED],
   ['캣츠클로', "Cat's Claw", ["cat's claw", 'cats claw', 'uncaria tomentosa', '캣츠클로', '캐츠클로']],
   ['리튬', 'Lithium', ['lithium', /리튬(?!\s*(?:배터리|전지|이온))/]],
@@ -65,7 +65,7 @@ const CUR = [
   ['마로니에(호스 체스트넛)', 'Horse Chestnut', ['horse chestnut', 'aesculus', '호스 체스트넛', '마로니에']],
   ['황백', 'Phellodendron', ['phellodendron', 'amur cork', 'huang bai', 'huangbai', '黃柏', '黄檗', /(?<!난)황백(?!색)/, /キハダ(?!マグロ)/, 'オウバク', '黄柏']],
   ['푸에라리아 미리피카', 'Pueraria Mirifica', ['pueraria mirifica', 'kwao krua', 'kwao kreu', 'white kwao', '푸에라리아 미리피카', 'プエラリア']],
-  ['카바', 'Kava', ['kava', 'kavain', 'kavalactone', 'piper methysticum', /카바(?=\s*(?:카바|추출|뿌리|락톤))/, 'カバカバ']],
+  ['카바', 'Kava', ['kava', 'kavain', 'kavalactone', 'piper methysticum', /카바\s*카바|카바(?=\s*(?:추출|뿌리|락톤))/, 'カバカバ', '卡瓦胡椒']],
   ['크라톰(미트라지닌)', 'Kratom', ['kratom', 'mitragynine', 'mitragyna', /7[\s-]*hydroxy[\s-]*mitragynine/, '크라톰', '미트라지닌'], '국내에서는 마약류로 다루는 성분이에요'],
   ['후디아', 'Hoodia', ['hoodia', '후디아', 'フーディア']],
   ['DMAA 계열 각성 성분', 'DMAA', ['dmaa', 'dmba', /dimethyl[\s-]*amylamine/, 'methylhexanamine', 'methylhexaneamine', 'octodrine', '디메틸아밀아민', '옥토드린']],
@@ -86,6 +86,18 @@ const DRUGS = [['diclofenac', '디클로페낙'], ['dexamethasone', '덱사메�
   ['orlistat', '오르리스타트'], ['codeine', '코데인'], ['morphine', '모르핀'], ['lidocaine', '리도카인'], ['chlorpheniramine', '클로르페니라민'], ['methocarbamol', '메토카르바몰'],
   ['piroxicam', '피록시캄'], ['ephedrine', '에페드린'], ['theophylline', '테오필린'], ['tianeptine', '티아넵틴'], ['phenibut', '페니부트'], ['dapoxetine', '다폭세틴'],
   ['chloramphenicol', '클로람페니콜'], ['noopept', '누펩트'], ['galantamine', '갈란타민'], ['psilocyn', '실로신']];
+// 12/09 시험지 3: 자료의 사유 칸에 영어 한 가지로만 적힌 갈래는 한자·한글 표기를 못 찾음(「半夏」) → 기록 5건 이상인 것에 다른 표기를 붙임
+CUR.push(
+  ['반하', 'Pinellia', ['pinellia', '半夏', 'ban xia', 'banxia', 'ハンゲ', /(?<![가-힣])반하(?![가-힣])/]],
+  ['지모', 'Anemarrhena', [/anemarrhen+ae?/, '知母', 'zhi mu', 'zhimu', /(?<![가-힣])지모(?![가-힣])/]],
+  ['석류나무 껍질', 'Pomegranate Bark', [/pomegranate (?:root )?bark/, '석류나무 껍질', '석류근피', '石榴根皮']],
+  ['마편초(버베인)', 'Vervain', ['vervain', 'verbena officinalis', '마편초', '馬鞭草', '马鞭草', 'バーベイン']],
+  ['로벨리아', 'Lobelia', ['lobelia', 'lobeline', '로벨리아', 'ロベリア']],
+  ['욱리인', 'Semen Pruni', ['seman pruni', 'semen pruni', '郁李仁', '욱리인', 'yu li ren']],
+  ['살모사(마무시)', 'Mamushi', ['mamushi', 'マムシ', 'まむし', '살모사', '蝮蛇']],
+  ['테바인', 'Thebaine', ['thebaine', '테바인']],
+  ['캔들 부시', 'Candle Bush', ['candle bush', 'cassia alata', 'senna alata', '캔들 부시', 'キャンドルブッシュ']],
+);
 for (const [en, ko] of DRUGS) CUR.push([ko, en[0].toUpperCase() + en.slice(1), [en, ko], MED]);
 
 // 자료의 사유 칸에 있어도 성분 대조에는 안 쓰는 말: 소 유래(따로 규칙), 곤약(컵 젤리 모양이 사유), 오염·검출 같은 사유 글, 쪼개다 남은 조각
@@ -97,16 +109,22 @@ const COCOA = /cocoa|cacao|chocolate|코코아|카카오|초콜릿/;
 // 12/08 재검토: 「Non-Melatonin」「zero melatonin」「0% THC」「Free of: A, B」「멜라토닌 미포함」「メラトニン不使用」「Melatonin: 0 mg」도 없다는 말
 const NEG = '(?:\\bno|\\bnever any|free of|free from|without|excludes?|excluding|not contain(?:s|ing)?|does not contain|do not contain)';
 // 바로 앞에 붙은 것만 보는 말(「Non-GMO, melatonin」처럼 뒤 성분까지 지우지 않게 줄 전체에는 안 씀)
-const NOT_BEFORE = new RegExp('(?:' + NEG + '|\\bnon|\\bzero|(?<![\\d.,])0[ \\t]*%)[ \\t-]*:?[ \\t]*$');
+// 12/09 시험지 3: 중국어는 없다는 말이 앞에 붙음(「本品不含褪黑素、西地那非,未添加西布曲明」)
+const NEG_ZH = '(?:不含有?|未添加|不添加|无添加|無添加|零添加|未检出|未檢出|未使用|不使用)';
+const NOT_BEFORE = new RegExp('(?:' + NEG + '|\\bnon|\\bzero|(?<![\\d.,])0[ \\t]*%|' + NEG_ZH + ')[ \\t-]*:?[ \\t]*$');
+// 없다는 말 뒤에 이름을 「、」「和」「及」로 이어 늘어놓은 것(이름마다 16자 안, 여덟 개까지)
+const NOT_LIST_ZH = new RegExp(NEG_ZH + '(?:[一-鿿a-z0-9 \\t-]{1,16}[、和及与或]){1,8}[ \\t]*$');
 // 「Contains no melatonin, yohimbe or senna」「Free of: melatonin, senna」처럼 없다고 적은 줄에 이름이 여럿 이어진 것(사이에 함량 숫자가 없을 때만, 뒤에 함량이 붙은 성분은 남김)
 // 사이의 숫자는 함량(「5 mg」)일 때만 끊음(「Does not contain 5-HTP, yohimbe」의 5는 이름의 일부)
 const NOT_LIST = new RegExp(NEG + '[ \\t]*:?[ \\t]+(?:[^.;\\n\\d]|\\d+(?![\\d.,]*[ \\t]*(?:mg|mcg|µg|μg|g|iu|ml|%)(?![a-z])))' + '{0,80}$');
 // 우리말·일본어는 이름을 늘어놓고 맨 뒤에 없다는 말을 붙임(「メラトニン・ヨヒンベ不使用」「멜라토닌, 실데나필, 타다라필 불검출」)
 // 가운뎃점·빗금·「및」으로 이은 것은 무첨가류 모두, 쉼표로 이은 것은 「불검출」(시험해서 안 나왔다는 말)일 때만(「멜라토닌, 테아닌, 설탕 무첨가」의 멜라토닌은 성분이라 남김)
 const NOT_TAIL = /^(?:[ \t]*(?:[・·\/&]|및|와|과|や|と)[ \t]*[^\s,、。.;:\d・·\/]{1,20}){1,8}[ \t]*(?:은|는|이|가|を|は|が)?[ \t]*(?:무첨가|미함유|미포함|불포함|무함유|미첨가|미사용|불검출|不使用|無添加|不含|フリー|含まれていません|含まない|free\b)/;
-const NOT_TAIL_TEST = /^[^.。;\n\d]{0,80}?(?:불검출|검출되지[ \t]*않|검출[ \t]*안[ \t]*됨|不検出|検出されず|検出せず|not detected|none detected)/;
+const NOT_TAIL_TEST = /^[^.。;\n\d]{0,80}?(?:불검출|검출되지[ \t]*않|검출[ \t]*안[ \t]*됨|不検出|検出されず|検出せず|未检出|未檢出|not detected|none detected)/;
 // 우리말·일본어는 없다는 말이 뒤에 옴(「멜라토닌을 넣지 않은」「メラトニンは含まれていません」)
-const NOT_AFTER_KO = /^[ \t]*(?:\([^)]{0,20}\))?[ \t]*(?:(?:이|가|은|는|을|를|도)[ \t]*)?(?:미포함|불포함|무함유|미첨가|미사용|無[ \t]*첨가|없는|없음|없습니다|없어요|(?:들어[ \t]*있|넣|쓰|사용하|첨가하|함유하|포함하)지[ \t]*않|(?:は|を|が)?[ \t]*(?:含まれていません|含まない|含みません|使用していません|配合していません))/;
+// 이름과 없다는 말 사이에 「추출물」「분말」 같은 꼴 말이 끼어도 같음(「카바 추출물 무첨가」)
+const FORM_KO = '(?:[ \\t]*(?:추출물|추출분말|추출액|추출|분말|가루|뿌리|잎|오일|성분|エキス末|エキス|抽出物)){0,2}';
+const NOT_AFTER_KO = new RegExp('^' + FORM_KO + /[ \t]*(?:\([^)]{0,20}\))?[ \t]*(?:(?:이|가|은|는|을|를|도)[ \t]*)?(?:미포함|불포함|무함유|미첨가|미사용|無[ \t]*첨가|없는|없음|없습니다|없어요|(?:들어[ \t]*있|넣|쓰|사용하|첨가하|함유하|포함하)지[ \t]*않|(?:は|を|が)?[ \t]*(?:含まれていません|含まない|含みません|使用していません|配合していません))/.source);
 // 함량이 0으로 적힌 것(「Melatonin: 0 mg」「멜라토닌 0mg」), 0.5 mg은 아님
 const ZERO_AFTER = /^[ \t]*:?[ \t]*\(?[ \t]*(?:0(?:\.0+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|%|밀리그램)(?![a-z])|none\b)/;
 // 성분이 아니라 효능 글에 나온 이름(「supports healthy testosterone levels」「natural source of melatonin」)도 뺌
@@ -115,9 +133,10 @@ const CLAIM_AFTER = /^[ \t]*(?:production|levels?|synthesis|booster|alternative|
 // 바로 뒤에 함량이 붙어 있으면 효능 글이 아니라 성분 줄
 // 문장이 끝난 뒤(「yohimbe. Magnesium 100 mg」)의 함량은 다른 성분 것이라 안 봄
 const DOSE_AFTER = /^(?:[^,;\n.。]|\.(?=\d))*?\d+(?:[.,]\d+)?[ \t]*(?:mg|mcg|µg|μg|g|iu|밀리그램)(?![a-z])/;
-const NOT_AFTER = /^[ \t]*-?[ \t]*(?:free\b(?![ \t-]*form)|무첨가|불검출|없음|미함유|프리(?![가-힣])|無添加|不使用|不含|フリー)/;
+const NOT_AFTER = new RegExp('^' + FORM_KO + /[ \t]*[-:：]?[ \t]*(?:free\b(?![ \t-]*form)|무첨가|불검출|없음|미함유|프리(?![가-힣])|無添加|不使用|不含|フリー|未检出|未檢出|未添加|零添加)/.source);
 // 대마씨 식품(헴프 시드 오일·대마씨유)은 대마 성분으로 세지 않음
 const HEMP_FOOD = /seeds?|hearts?|hemp[ \t]*(?:milk|flour|protein)|씨|종자|시드/;
+const COFFEE = /coffee|coffea|cherry|커피|コーヒー|咖啡/, SAGRADA = /sagrada|rhamnus|frangula|purshiana|bark|사그라다|껍질/;
 
 // 사유 칸을 맨 바깥 쉼표로 쪼갬(괄호 안 쉼표는 다른 이름이라 안 쪼갬)
 function parts(g) {
@@ -196,7 +215,7 @@ export function checkImportIngredients(a) {
     const pre = t.slice(Math.max(0, i - 100), i), post = t.slice(j, j + 40);
     if (ZERO_AFTER.test(post) || NOT_BEFORE.test(pre) || NOT_AFTER.test(post) || NOT_AFTER_KO.test(post)) return true;
     const dose = DOSE_AFTER.test(post);
-    if ((NOT_LIST.test(pre) || NOT_TAIL.test(post) || NOT_TAIL_TEST.test(t.slice(j, j + 90))) && !dose) return true;
+    if ((NOT_LIST.test(pre) || NOT_LIST_ZH.test(pre) || NOT_TAIL.test(post) || NOT_TAIL_TEST.test(t.slice(j, j + 90))) && !dose) return true;
     return (CLAIM_BEFORE.test(pre) || CLAIM_AFTER.test(post)) && !dose;
   };
   for (const G of B.groups) {
@@ -206,6 +225,8 @@ export function checkImportIngredients(a) {
       const i = m.index, j = i + m[0].length;
       if (skip(i, j)) continue;
       if (G.en === 'Cannabinoids' && /^(?:hemp|cannabi|대마|헴프)/.test(m[0]) && HEMP_FOOD.test(around(t, i, j))) continue;
+      // 커피열매 껍질(cascara)은 카스카라 사그라다(갈매나무 껍질)와 다른 것
+      if (G.en === 'Cascara Sagrada' && /^(?:cascara|카스카라)$/.test(m[0]) && COFFEE.test(t.slice(Math.max(0, i - 90), j + 50)) && !SAGRADA.test(t.slice(Math.max(0, i - 90), j + 50))) continue;
       found = { i, j }; break;
     }
     if (!found && G.cs && same) { const c = G.cs.exec(src); if (c && !skip(c.index, c.index + c[0].length)) found = { i: c.index, j: c.index + c[0].length }; }
