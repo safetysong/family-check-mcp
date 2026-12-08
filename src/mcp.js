@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.5.0' };
+const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.6.0' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -421,6 +421,33 @@ const nameWordsIn = (x, itT, itF) => {
   if (formClash(x, itF)) return false;
   return w.every((t) => itT.has(t) || formOk(t, itF));
 };
+// 12/09 시험지 6: 「herbulgari 参茸补肾茶」이 기록 「herbulgari 合坡加利保健茶」(만든 곳 Herbulgari)의 대상이 됨
+// 원인: 영어·한글 낱말 대조(wtoks)는 한자·가나를 지워서 기록 이름에 남는 낱말이 상표 「herbulgari」 하나뿐이고, 그 상표 낱말이 이름 근거와 만든 곳 근거로 두 번 쳐짐
+// → 「대상」은 이름 근거가 만든 곳·상표 낱말을 뺀 나머지 이름(영어·한글 낱말, 한자·가나 글자열)에서 나와야 하고,
+//   품목과 기록 이름에 서로 겹치지 않는 한자·가나 이름이 함께 있으면(이름이 다른 제품) 대상이 아님(확인 필요로 내림)
+const cjBi = (r, s) => { for (let k = 0; k + 2 <= r.length; k++) if (s.includes(r.slice(k, k + 2))) return true; return false; };
+const restOf = (x) => {
+  if (x._rest) return x._rest;
+  const mw = mkWords(x), mkC = cjkOf(x.m);
+  const lw = [...new Set(wtoks(x.n))].filter((t) => /[a-z가-힣]/.test(t) && !/^\d/.test(t) && t !== 'and' && !mw.includes(t) && !formOf(t));
+  const cj = (cjkCanon(x.n).match(CJK_ANY) || []).filter((r) => !(r.length >= 2 && mkC.includes(r)) && !CJK_STOP.test(r));
+  return (x._rest = { lw, cj, mkC, all: cjkOf(x.n) });
+};
+const restOk = (x, raw, itT) => {
+  const { lw, cj, mkC, all } = restOf(x);
+  if (!lw.length && !cj.length) return true; // 기록 이름이 상표뿐이면 견줄 나머지 이름이 없음(전과 같음)
+  const itC = cjkCanon(raw);
+  // 한자·가나 이름: 기록의 두 글자 묶음 절반 이상이 품목에 있으면 이름 근거
+  let nb = 0, hb = 0; for (const r of cj) for (let k = 0; k + 2 <= r.length; k++) { nb++; if (itC.includes(r.slice(k, k + 2))) hb++; }
+  const cjHit = cj.some((r) => itC.includes(r) && r.length >= 2) || (nb > 0 && hb * 2 >= nb);
+  // 영어·한글 낱말은 띄어쓰기가 달라도 됨(「천미조선된장」 ↔ 기록 「천미 조선된장」), 붙은 글에서 찾을 때는 두 글자(영어 네 글자) 이상만
+  const itK = rnorm(raw), inK = (t) => { const k = rnorm(t); return k.length >= (/[a-z]/.test(k) ? 4 : 2) && itK.includes(k); };
+  if (!lw.some((t) => itT.has(t) || inK(t)) && !cjHit) return false;
+  // 서로 다른 한자·가나 이름: 품목에 기록 이름·만든 곳과 두 글자도 안 겹치는 글자열이 있고, 기록의 나머지 이름 글자열도 품목과 안 겹침
+  const itCJ = (itC.match(CJK_ANY) || []).filter((r) => r.length >= 2 && !CJK_STOP.test(r) && !mkC.includes(r));
+  if (itCJ.some((r) => !cjBi(r, all) && !cjBi(r, mkC)) && cj.some((r) => r.length >= 2 && !cjBi(r, itC))) return false;
+  return true;
+};
 async function checkProductList(a, env) {
   // 전각 글자(「Ｓｗａｎｓｏｎ」)는 보통 글자로 바꿔서 봄
   const all = [].concat(a.items || []).map((s) => String(s || '').normalize('NFKC').trim().slice(0, 200)).filter(Boolean), items = all.slice(0, 30);
@@ -470,7 +497,8 @@ async function checkProductList(a, env) {
     if (o.kind === 'hit' && o.byName) {
       const x = o.recs[0], ik = itK, it = itT;
       const direct = [full, bare].some((v) => { const k = rnorm(v); return k === x._n || k + 's' === x._n || x._n + 's' === k; });
-      if (hasMaker(x, ik, it, true)) hit.push({ no, name, recs: [x], byName: true }); else need.push({ no, name, recs: [x], same: direct, weak: !direct });
+      if (hasMaker(x, ik, it, true) && !restOk(x, items[i], it)) need.push({ no, name, recs: [x], weak: true });
+      else if (hasMaker(x, ik, it, true)) hit.push({ no, name, recs: [x], byName: true }); else need.push({ no, name, recs: [x], same: direct, weak: !direct });
       continue;
     }
     if (o.kind === 'hit') { hit.push({ no, name, recs: o.recs.slice(0, 2) }); continue; }
@@ -519,7 +547,11 @@ async function checkProductList(a, env) {
     const itNum = [...itT].map((w) => w.match(/^(\d+)([a-z]+)$/)).filter(Boolean);
     const numClash = (x) => (x._nu || (x._nu = wtoks(x.n).map((w) => w.match(/^(\d+)([a-z]+)$/)).filter(Boolean))).some((r) => itNum.some((q) => q[2] === r[2]) && !itNum.some((q) => q[2] === r[2] && q[1] === r[1]));
     const mine = mkPool.filter((x) => { const f = mkWords(x)[0]; return f && itT.has(f) && !x._g && hasMaker(x, itK, itT, true) && nameWordsIn(x, itT, itF) && !numClash(x); });
-    if (mine.length && new Set(mine.map(grpOf)).size === 1) { hit.push({ no, name, recs: mine.slice(0, 1), part: true }); continue; }
+    if (mine.length && new Set(mine.map(grpOf)).size === 1) {
+      const ok = mine.filter((x) => restOk(x, items[i], itT));
+      if (ok.length) hit.push({ no, name, recs: ok.slice(0, 1), part: true }); else need.push({ no, name, recs: mine.slice(0, 2), weak: true });
+      continue;
+    }
     // 품목의 우리말 낱말 소리 뼈대(3자 이상): 상표만 맞은 후보를 거를 때 씀(소리 후보 자체는 거르지 않음, 12/09 시험: 거르면 소리로 맞힌 기록 2건을 잃음)
     const krW = (items[i].match(/[가-힣]+/g) || []).map(hangulBone).filter((b) => b.length >= 3);
     // 상표 소리(만든 곳·기록 이름 첫 낱말)는 근거로 안 침
@@ -550,7 +582,11 @@ async function checkProductList(a, env) {
     // 이름: 기록 이름이 보낸 이름에 통째로 들었거나, 보낸 낱말이 모두 기록 낱말이고 기록의 글자 낱말(함량 숫자 말고)을 빠뜨리지 않은 것
     const lettersIn = (v, x) => { for (const w of wset(x)) if (/[a-z가-힣]/.test(w) && !/^\d/.test(w) && !v.wt.includes(w)) return false; return true; };
     const whole = recs.filter((x) => hasMaker(x, itK, itT, true) && V.some((v) => !v.head && ((x._n.length >= 3 && v.k.includes(x._n)) || (wordIn(v, x) && lettersIn(v, x)))));
-    if (whole.length && new Set(whole.map(grpOf)).size === 1) { hit.push({ no, name, recs: whole.slice(0, 1), part: true }); continue; }
+    if (whole.length && new Set(whole.map(grpOf)).size === 1) {
+      const ok = whole.filter((x) => restOk(x, items[i], itT));
+      if (ok.length) hit.push({ no, name, recs: ok.slice(0, 1), part: true }); else need.push({ no, name, recs: whole.slice(0, 2), weak: true });
+      continue;
+    }
     // 기록 이름(낱말 둘 이상)이 보낸 이름에 통째로 들었고 그 구절이 든 기록이 3건 이하인 것(「Swanson Health Swanson Brain Essentials」처럼 앞에 회사 이름이 붙어 온 것)
     const phrase = (v, x) => !v.head && x._n.length >= 8 && wset(x).size >= 2 && v.k.includes(x._n) && phraseN(R, x._n) <= 3;
     const inside = recs.filter((x) => V.some((v) => wordIn(v, x) || lone(v, x) || rev(v, x) || phrase(v, x) || (partOf(v, x) && v.kk.length * 20 >= side(v, x).length * (v.head ? 14 : 7))));
