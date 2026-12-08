@@ -288,7 +288,7 @@ export function checkImportIngredients(a) {
   // 사용자가 보낸 제품 이름은 답에 다시 실리므로 정제함
   const name = safeText(a.product_name, 80);
   if (src.replace(/\s/g, '').length < 3)
-    return '[결과: 성분표 없음] 성분표 글이 비어 있음(label_text에 성분표 글 Supplement Facts, Ingredients, 원재료명이 있어야 대조함)';
+    return '[결과: 성분표 없음] 받은 성분표 글이 비어 있음(대조 대상은 Supplement Facts, Ingredients, 원재료명 글)';
   const B = book();
   // 없다는 말 뒤 목록(「Does not contain 5-HTP, yohimbe」)인지 볼 때 씀: 그 사이에 다른 차단 사유 성분 이름이 있는지(돌고 있는 갈래 규칙의 자리는 그대로 둠)
   const anyGroup = (seg) => B.groups.some((G) => { const li = G.rx.lastIndex; G.rx.lastIndex = 0; const r = G.rx.test(seg); G.rx.lastIndex = li; return r; });
@@ -365,14 +365,14 @@ export function checkImportIngredients(a) {
   const nm = nmOf;
   const one =(h, i) => `${i + 1}) ${nm(h.G)} | 성분표 표기 「${h.piece}」 | 이 성분을 사유로 식약처가 국내 반입을 막은 직구 제품 기록 ${h.G.n.toLocaleString('en-US')}건${h.G.note ? ' | 참고: ' + h.G.note : ''}\n   최근 기록: ${exLine(h.G.ex)}`;
   const softTxt = soft.length ? `\n[확인 필요 ${soft.length}개] 아래 성분은 「차단 사유 성분」 개수에 들지 않는 따로 볼 성분\n` + soft.map((h, i) => `${i + 1}) ${nm(h.G)} | 성분표 표기 「${h.piece}」 | ${h.why}${h.G.n ? ` | 같은 사유로 막힌 기록 ${h.G.n.toLocaleString('en-US')}건` : ''}`).join('\n') : '';
-  const also = `\n이 대조로 알 수 없는 것: 성분표에 안 적고 몰래 넣은 약 성분, 제품 자체가 차단·회수 목록에 있는지(제품 확인 도구: check_product_recall${name ? `, 제품 이름 「${name}」` : ''})`;
+  const also = `\n대조 범위 밖: 성분표에 적히지 않은 성분, 제품 자체의 회수·차단 기록`;
   if (!hits.length)
     return `${base}\n[결과: 차단 사유 성분 못 찾음] 성분표에서 차단 사유 성분과 같은 이름을 못 찾음${softTxt}\n판정 문구: 【판정】 차단 사유 성분 못 찾음(안전하다는 뜻은 아니에요)\n판정의 뜻: 지금까지 차단된 제품의 사유 성분만 본 결과라 목록에 없는 새 성분이나 함량 문제는 알 수 없음, 안전하다는 뜻이나 사도 된다는 뜻이 아님${also}\n출처: 식약처 식품안전나라 해외직구 위해식품 목록`;
   const top = hits[0], ex = top.G.ex[0];
   return `${base}\n[결과: 차단 사유 성분 ${hits.length}개] 성분표에 식약처가 해외직구 제품의 반입을 막을 때 사유로 든 성분이 있음(성분마다 한 줄, 건수와 기록번호 포함)\n` +
     hits.map(one).join('\n') + softTxt +
     `\n판정 문구: 【판정】 차단 사유 성분 ${hits.length}개 있음, 사기 전이면 사지 않는 쪽을 권해요` +
-    `\n판정의 뜻: 이 제품이 차단 목록에 올랐다는 뜻이 아니라 같은 성분 때문에 반입이 막힌 제품 기록이 성분 줄마다 적힌 건수만큼 있다는 뜻, 제품 자체가 목록에 있는지는 check_product_recall 결과로만 알 수 있음` +
+    `\n판정의 뜻: 이 제품이 차단 목록에 올랐다는 뜻이 아니라 같은 성분 때문에 반입이 막힌 제품 기록이 성분 줄마다 적힌 건수만큼 있다는 뜻, 제품 자체가 목록에 있는지는 이 결과에 들어 있지 않음` +
     `\n할 일(사용자에게 전할 내용): 사기 전이면 사지 않기, 이미 주문했으면 통관에서 폐기·반송될 수 있으니 판매처에 주문 취소·환불을 문의하기, 이미 받았으면 드시기 전에 의사·약사에게 성분표를 보여 주고 물어보기` +
     `\n보낼 말(판매처·구매대행에 보낼 초안, 환불을 보장하는 글은 아님): 「주문한 ${name ? `「${name}」` : '(제품 이름)'}의 성분표에 있는 「${nm(top.G)}」 성분이 식약처 해외직구 반입 차단 사유 성분이라(같은 사유로 차단된 기록 ${top.G.n.toLocaleString('en-US')}건${ex ? ', 예: 기록번호 ' + ex.id : ''}) 통관이 안 될 수 있어 주문 취소·환불을 문의합니다.」` +
     also + `\n출처: 식약처 식품안전나라 해외직구 위해식품 목록(위 기록번호)`;
