@@ -1,0 +1,692 @@
+// MCP 입구(Streamable HTTP): 카카오 빌더의 AI 비서가 확인 도구를 부르는 문
+// 도구 이름·설명·입력 모양은 빌더 릴리즈 때 고정되므로 함부로 바꾸지 않는다(바꾸면 새 릴리즈·검수 필요)
+// 도구 안쪽(조회 규칙·자료)은 언제든 고쳐도 된다
+import JIK from '../data/jik.json' with { type: 'json' };
+import SQ from '../data/sq.json' with { type: 'json' };
+import HF from '../data/hf.json' with { type: 'json' };
+import REC_BACKUP from '../data/rec_backup.json' with { type: 'json' };
+import META from '../data/meta.json' with { type: 'json' };
+import FNCO from '../data/fnco.json' with { type: 'json' };
+import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
+
+const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
+const SERVER = { name: 'family-check', title: '소문·제품 확인 도구', version: '1.0.0' };
+const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+
+// ---------- 글자 다듬기 ----------
+const norm = (s) => String(s || '').toLowerCase().replace(/[^0-9a-z가-힣一-鿿]/g, '');
+const toks = (s) => String(s || '').split(/[\s()\[\],/·]+/).map(norm).filter((t) => t.length >= 2);
+// 외래어 표기가 둘로 갈리는 음식 이름은 회수 이름 맞추기에서만 한 가지로 맞춤(판정 기록 열쇠 norm은 그대로)
+// 12/08 여섯 번째 처음 보는 시험: 「마루터치즈 목장 플레인 요구르트」 ↔ 기록 「마루터 목장 플레인 요거트」 세 번 모두 놓침
+const KO_SAME = [['요구르트', '요거트'], ['요쿠르트', '요거트'], ['쥬스', '주스'], ['쵸콜릿', '초콜릿'], ['쵸콜렛', '초콜릿'], ['초콜렛', '초콜릿'], ['쵸코', '초코'],
+  ['쏘세지', '소시지'], ['소세지', '소시지'], ['돈까스', '돈가스'], ['비스켓', '비스킷'], ['바베큐', '바비큐'], ['캬라멜', '캐러멜'], ['카라멜', '캐러멜'], ['케익', '케이크'],
+  ['떡볶기', '떡볶이'], ['후레이크', '플레이크'], ['후라이드', '프라이드'], ['샤베트', '셔벗'], ['샤벳', '셔벗'], ['쨈', '잼'], ['케찹', '케첩'], ['캐찹', '케첩'],
+  ['그라놀라', '그래놀라'], ['씨리얼', '시리얼'], ['카스테라', '카스텔라'], ['도너츠', '도넛'], ['도우넛', '도넛']];
+const rnorm = (s) => { let t = norm(s); if (/[가-힣]/.test(t)) for (const [a, b] of KO_SAME) if (t.includes(a)) t = t.split(a).join(b); return t; };
+const rtoks = (s) => String(s || '').split(/[\s()\[\],/·]+/).map(rnorm).filter((t) => t.length >= 2);
+// 「60캡슐」「100정」「500ml」 같은 용량을 뺀 이름(소리로 견줄 때와 줄인 이름 셈에 씀)
+const stripQty = (n) => n.replace(/\d+(?:[.,]\d+)?\s*(?:베지\s*캡슐|소프트\s*젤|캡슐|정|포|병|개입|개|알|구미|스틱|봉|통|박스|팩|ml|mg|mcg|kg|g|iu|억)?/gi, ' ').replace(/\s+/g, ' ').trim();
+// 만든 곳 이름에서 회사 꼴 말을 뺀 것(「(주)유담」 → 유담, 「마루터 치즈」 → 마루터치즈)
+const makerKey = (m) => rnorm(String(m || '').replace(/\(주\)|㈜|주식회사|유한회사|농업회사법인|영농조합법인|\(유통사\)/g, ''));
+// 두 글자 묶음은 글자 번호 두 개를 합친 숫자로 셈(글자 조각을 새로 만들지 않아 빠름, 같은 묶음이면 같은 숫자)
+const bigrams = (s) => { const o = new Set(); for (let i = 0; i < s.length - 1; i++) o.add(s.charCodeAt(i) * 65536 + s.charCodeAt(i + 1)); return o; };
+function dice(a, B) { return diceAB(bigrams(a), B); }
+const diceOK = (A, B) => { const a = A.size, b = B.size; return 2 * (a < b ? a : b) >= 0.7 * (a + b) && diceAB(A, B) >= 0.7; };
+function diceAB(A, B) {
+  if (!A.size || !B.size) return 0;
+  // 작은 쪽을 돌며 셈(겹치는 수는 같음)
+  let n = 0; if (A.size <= B.size) { for (const x of A) if (B.has(x)) n++; } else for (const x of B) if (A.has(x)) n++;
+  return (2 * n) / (A.size + B.size);
+}
+function inorder(ts, v) { let i = 0; for (const t of ts) { const j = v.indexOf(t, i); if (j < 0) return false; i = j + t.length; } return true; }
+// 낱말 안 글자 순서만 바뀐 이름(12/08 다섯 번째 시험: 「찬이네 배도라지즙」 ↔ 기록 「찬이네 도라지배즙」, 세 번 모두 놓침)
+// 모든 낱말이 기록 이름에 그대로 있거나, 4자 이상 한글 낱말이 같은 글자들로 순서만 바꿔 들어 있을 때(하나 이상 바뀜)
+// 영어는 글자 가짓수가 적어 엉뚱하게 맞음(「Ultra White」 ↔ 「natURAL laxativE WITH」) → 한글 낱말만
+const sorted = (s) => [...s].sort().join('');
+const swapPrep = (ts) => ts.map((t) => ({ t, ko4: t.length >= 4 && /^[가-힣]+$/.test(t), st: sorted(t) }));
+function swapHit(tp, v) {
+  let swapped = 0;
+  for (const { t, ko4, st } of tp) {
+    if (v.includes(t)) continue;
+    if (!ko4) return false;
+    for (const ch of t) if (!v.includes(ch)) return false;
+    let ok = false;
+    for (let i = 0; i + t.length <= v.length && !ok; i++) if (sorted(v.slice(i, i + t.length)) === st) ok = true;
+    if (!ok) return false; swapped++;
+  }
+  return swapped > 0;
+}
+// 한국 시각 「12/08 19:05」(조회 시각을 그대로 밝힘, 12/08 심사: 30분 저장인데 「방금 조회」라 적음)
+const kst = (t) => { const d = new Date(t + 9 * 3600000); return `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+const ymd = (s) => String(s || '').replace(/[^0-9]/g, '').slice(0, 8);
+const kdate = (s) => { const d = ymd(s); return d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : String(s || ''); };
+
+// ---------- 회수·직구 자료 ----------
+// _sb: 영어 이름의 소리 뼈대, _fb: 상표(이름·만든 곳 첫 낱말) 소리 뼈대(소리 후보 찾기용, 처음 한 번만 만듦)
+// _fk: 뼈대가 4자뿐인 상표의 홀소리 열쇠(「Zolotus」 → SoRoTuS)
+// 만든 곳 소리 뼈대: 회사 이름 전체와 첫 낱말(「대원헬스케어 주식회사 2공장」 → 대원헬스케어)
+const kMakerBones = (m) => {
+  const w = String(m || '').replace(/\(주\)|㈜|주식회사|유한회사|농업회사법인|영농조합법인|\(유통사\)/g, ' ').trim().split(/\s+/)[0] || '';
+  return [...new Set([hangulBone(makerKey(m)), hangulBone(w)])].filter((b) => b.length >= 2);
+};
+const soriPrep = (x) => { x._sb = /[a-z]/i.test(x.n) ? latinBone(x.n) : ''; x._fb = x._sb ? latinBrands(x.n, x.m) : []; x._fk = x._sb ? latinBrandKeys(x.n, x.m) : []; x._tl = x._sb ? latinTails(x.n) : [];
+  // 우리말 이름 소리 뼈대(괄호 안 설명·용량은 뺌)와 우리말 만든 곳 소리 뼈대(우리말 이름끼리 표기가 흔들릴 때 씀)
+  x._kb = /[가-힣]/.test(x.n) ? hangulBone(stripQty(x.n.replace(/\([^)]*\)/g, ' '))) : ''; x._kmb = x._kb && /[가-힣]/.test(x.m || '') ? kMakerBones(x.m) : []; };
+// _g: 「sleep」「multi」처럼 흔한 영어 낱말 하나뿐인 이름(다른 기록 이름에 3번 넘게 나옴)
+// 12/08 처음 보는 시험: 「Kirkland Signature Multivitamin」에 옛 기록 「multi」, 「Blood Flow …」에 「flow」가 후보로 끌려옴 → 이름이 똑같을 때만 후보
+const DF = new Map();
+for (const x of JIK.concat(SQ, REC_BACKUP)) for (const t of new Set(toks(x.n))) DF.set(t, (DF.get(t) || 0) + 1);
+const genericOne = (x) => { const t = toks(x.n); return t.length === 1 && /^[a-z0-9]+$/.test(t[0]) && (DF.get(t[0]) || 0) >= 3; };
+for (const x of JIK) { x._n = rnorm(x.n); x._k = '해외직구 위해식품'; soriPrep(x); x._g = genericOne(x); }
+for (const x of SQ) { soriPrep(x); x._g = genericOne(x); x._rn = rnorm(x.n); }
+// 상표 소리마다 기록 수(상표만 맞을 때, 그 상표 기록이 많으면 같은 회사 다른 제품일 가능성이 커서 후보로 안 냄)
+const BRAND_N = new Map();
+for (const x of JIK.concat(SQ, REC_BACKUP.map((y) => ({ ...y, _fb: /[a-z]/i.test(y.n) ? latinBrands(y.n, y.m) : [] }))))
+  for (const b of x._fb || []) BRAND_N.set(b, (BRAND_N.get(b) || 0) + 1);
+// 4자 상표 열쇠마다 기록 수(「Vitamin」처럼 많은 기록 첫 낱말이면 상표가 아니라 흔한 말이라 안 씀)
+const KEY_N = new Map();
+for (const x of JIK.concat(SQ, REC_BACKUP.map((y) => ({ ...y, _fk: /[a-z]/i.test(y.n) ? latinBrandKeys(y.n, y.m) : [] }))))
+  for (const k of x._fk || []) KEY_N.set(k, (KEY_N.get(k) || 0) + 1);
+// 30분마다 목록을 새로 받을 때 다듬는 계산을 줄임(12/08 실제 서버 계산 시간 초과): 비상용 판과 글자까지 같은 기록은 미리 다듬어 둔 것을 그대로 씀
+const REC_KEYS = ['id', 'n', 'm', 'u', 'b', 'd', 'gr', 'r', 't', 'p'];
+const recPrep = (x) => { x._n = rnorm(x.n); x._k = '식약처 회수·판매중지(지금 회수 중)'; soriPrep(x); x._g = genericOne(x); return x; };
+const REC_READY = new Map(REC_BACKUP.map((y) => [y.id, recPrep({ ...y })]));
+// 행안부 지난 기록도 한 번만 만들어 둠(새로 받을 때마다 457건을 복사하지 않음)
+const OLD_ALL = SQ.map((y) => ({ ...y, _n: y._rn, _k: '회수·판매중지 지난 기록(행정안전부)', _sig: [y._rn, y.u, y.d, y.b].join('|') }));
+let REC = { at: 0, list: null, live: false };
+async function recallLists(env) {
+  if (REC.list && Date.now() - REC.at < 30 * 60 * 1000) return REC;
+  let rows = null, live = false;
+  try {
+    const r = await fetch(`${FOOD}/${env.FOOD_KEY}/I0490/json/1/1000`);
+    const j = (await r.json()).I0490;
+    if (j && Array.isArray(j.row) && j.row.length) {
+      rows = j.row.map((x) => ({ id: 'F' + x.RTRVLDSUSE_SEQ, n: x.PRDTNM || '', m: x.BSSHNM || '', u: x.FRMLCUNIT || '', b: String(x.BRCDNO || '').trim(),
+        d: String(x.CRET_DTM || '').slice(0, 10), gr: x.RTRVL_GRDCD_NM || '', r: x.RTRVLPRVNS || '', t: x.DISTBTMLMT || '', p: String(x.IMG_FILE_PATH || '').split(',')[0].trim() }));
+      live = true;
+    }
+  } catch (e) { /* 아래 비상용 판으로 */ }
+  if (!rows) rows = REC_BACKUP.map((x) => ({ ...x }));
+  rows = rows.map((x) => { const y = REC_READY.get(x.id); return y && REC_KEYS.every((k) => y[k] === x[k]) ? y : recPrep(x); });
+  // 받아 둔 목록에 있었는데 지금 목록에서 빠진 식약처 기록(회수가 끝났을 수 있음)도 남김(심사 기간 12/11~12/21에 5쪽 기록번호·후보가 사라지지 않게)
+  const liveIds = new Set(rows.map((x) => x.id));
+  const gone = live ? [...REC_READY.values()].filter((y) => !liveIds.has(y.id)).map((y) => ({ ...y, _k: `식약처 회수·판매중지(${META.made}에 받아 둔 목록, 지금 목록에서 빠짐)`, _gone: true })) : [];
+  // 행안부 지난 기록: 식약처에 같은 제품(바코드 또는 이름+등록일)이 있으면 빼고, 행안부 안 중복도 하나만
+  const haveB = new Set(rows.concat(gone).filter((x) => x.b).map((x) => x.b));
+  const haveN = new Set(rows.concat(gone).map((x) => x._n + '|' + x.d));
+  const seen = new Set(); const old = [];
+  for (const y of OLD_ALL) {
+    if ((y.b && haveB.has(y.b)) || haveN.has(y._n + '|' + y.d) || seen.has(y._sig)) continue;
+    seen.add(y._sig); old.push(y);
+  }
+  REC = { at: Date.now(), list: rows, gone, old, all: rows.concat(gone, old), live };
+  return REC;
+}
+function scope(R) {
+  return `조회 범위: 식약처 지금 회수 중 ${R.list.length}건(${R.live ? kst(R.at) + ' 조회, 30분마다 새로' : META.made + ' 기준, 실시간 조회 실패'})${R.gone && R.gone.length ? ` · 지금 목록에서 빠진 식약처 기록 ${R.gone.length}건(${META.made}에 받아 둠)` : ''} · 행정안전부 지난 회수 기록 ${R.old.length}건 · 해외직구 위해식품 ${JIK.length}건(${META.made} 기준)`;
+}
+function recordLine(x) {
+  if (x._k === '해외직구 위해식품')
+    return `기록번호 ${x.id} | ${x.n} | 만든 곳 ${x.m || '모름'}(${x.c || '나라 모름'}) | 바코드 ${x.b || '없음'} | ${kdate(x.d)} 등록 | 해외직구 위해식품 | 사진 ${x.p || '없음'}`;
+  return `기록번호 ${x.id} | ${x.n} | 만든 곳 ${x.m || '모름'} | 용량 ${x.u || '모름'} | 바코드 ${x.b || '없음'} | ${x.d} 등록${x._k.includes('지난') ? ' | 지난 기록' : x._gone ? ' | 지금 목록에서 빠짐' : ''} | 사진 ${x.p || '없음'}`;
+}
+function recordAnswer(x) {
+  if (x._k === '해외직구 위해식품')
+    return `[해외직구 위해식품] 「${x.n}」(${x.m || '만든 곳 모름'}, ${x.c || '나라 모름'}) ${kdate(x.d)} 등록\n위해 성분: ${cut(x.g, 300)}\n할 일: 국내로 들여올 수 없는 제품이에요, 사지 말고, 이미 샀으면 먹지 마세요\n환불: 산 쇼핑몰(구매대행이면 그 업체)에 「식약처 해외직구 위해식품 목록에 오른 제품(기록번호 ${x.id})이라 환불을 요청합니다」라고 보내세요. 해결이 안 되면 구매대행은 1372 소비자상담센터, 해외 사이트에서 직접 산 것은 한국소비자원 국제거래 소비자포털(crossborder.kca.go.kr)에 상담하세요\n출처: 식약처 식품안전나라 해외직구 위해식품 목록(기록번호 ${x.id})`;
+  const past = x._k.includes('지난');
+  return `[${x._k}] 「${x.n}」(${x.m || '만든 곳 모름'}) ${x.d} 등록, 회수 등급 ${x.gr || '없음'}\n회수 사유: ${cut(x.r, 300)}\n유통·소비기한: ${x.t || '전체'}${x.u ? ' / 용량 ' + x.u : ''}${x.b ? ' / 바코드 ' + x.b : ''}\n할 일: ${past || x._gone ? '회수가 끝났을 수 있지만 집에 남아 있으면 드시지 말고 산 곳에 물어보세요' : '드시지 말고 산 곳에 돌려주세요(반품·환불)'}\n${past || x._gone ? '' : `반품 요청 문자(산 곳에 그대로 보내도 돼요): 「(산 날짜)에 산 「${x.n}」 제품이 식약처 회수 대상(기록번호 ${x.id})이라 반품·환불을 요청합니다. 영수증(주문 내역)을 함께 보냅니다.」\n`}신고: 산 곳이 거절하거나 아직 파는 곳을 보면 부정·불량식품 신고 국번 없이 1399(평일 9~18시) 또는 식품안전나라·「내손안」 앱\n출처: ${past ? '행정안전부 재난안전데이터공유플랫폼 회수·판매중지 정보' : '식약처 식품안전나라 회수·판매중지 목록'}(기록번호 ${x.id})`;
+}
+
+// 판정 규칙(12/08 기획서 심사: 같은 회수 제품인데 「먹어도 문제없죠?」는 근거 없음, 「먹어도 돼?」는 근거 있음으로 뒤집혀 읽힘)
+// 제품 확인은 언제나 「회수·차단 대상인가」를 확인한 것으로 밝히고 그 물음에 대한 판정을 쓰게 한다
+function hitRule(L) {
+  const jik = L.every((x) => x._k === '해외직구 위해식품');
+  const what = jik ? '해외직구 차단 대상' : '회수·판매중지 대상';
+  return `\n판정 규칙: 첫머리 「확인한 것」은 「이 제품이 ${what}인지」로 쓰고, 판정은 「근거 있음(${what})」으로 쓰고 같은 줄에 「드시지 마세요」를 먼저 밝히세요(예: 【판정】 근거 있음(${what}), 드시지 마세요). 사용자가 「괜찮대」「먹어도 된대」 같은 말을 전했으면 그 말은 맞지 않다고 보낼 말에서 부드럽게 알려 주세요.` +
+    `\n판정 기록(save_verdict): 주장 문장은 「${cut(L[0].n, 40)}(${L[0].m || '만든 곳 모름'})은 ${what}이다」, 판정은 「근거 있음」으로 남기세요. 「먹어도 된다」처럼 사용자의 물음을 주장으로 남기지 마세요.`;
+}
+// 한 소문에 주장이 여럿이면 주장마다 판정(12/08 심사: 「지원금은 있었음」과 「링크로 오늘까지 신청」이 한 줄 「사기 의심」으로 뭉개짐)
+const CLAIMS_RULE = '\n주장이 여럿일 때: 소문에 주장이 둘 이상이면 【판정】 줄 바로 아래에 주장마다 한 줄씩 「주장 → 판정(까닭)」을 쓰세요. 지원금·돈 문자는 세 가지로 나눠 따로 판정하세요: ① 그 제도가 실제로 있었는지 ② 지금 신청을 받는지(기한) ③ 문자 속 링크·방법이 공식인지(예: 「○○ 지원금이 있었다 → 근거 있음(정부 발표)」 「오늘까지 신청 → 근거 없음(신청 기간 끝남)」 「문자 속 링크로 신청 → 사기 의심(공식 주소 아님)」). 한 줄이 맞아도 나머지 줄은 따로 판정해요. 【판정】 줄은 그중 가장 조심할 판정(사기 의심 > 근거 없음 > 확인 못 함 > 근거 있음)으로 쓰세요. 다른 도구로 확인한 주장의 판정도 함께 적으세요.';
+const MISS_RULE = '\n판정 규칙: 첫머리 「확인한 것」은 「이 제품이 회수·판매중지나 해외직구 차단 대상인지」로 쓰고, 판정은 「근거 없음(회수·차단 목록에 없음)」으로 쓰되 「목록에 없다고 안전하다는 뜻은 아니에요」를 꼭 붙이세요. 「괜찮아요」「안전해요」라고 말하지 마세요. 판정 기록(save_verdict)의 주장 문장은 「(제품 이름)은 회수·판매중지 대상이다」로 쓰세요.';
+
+async function checkProductRecall(a, env) {
+  const R = await recallLists(env);
+  const names0 = [].concat(a.product_names || []).map(String).filter((s) => s.trim()).slice(0, 8);
+  // 한글과 영어가 섞인 이름(「Zolotus 노루궁뎅이버섯」)은 어느 맞추기에도 안 걸려서, 영어 낱말 가운데 목록에 드문 것(1~3건, 5자 이상)을 이름으로 하나 더 찾음
+  const mixed = names0.filter((n) => /[가-힣]/.test(n) && /[a-z]/i.test(n)).flatMap((n) => n.match(/[a-z][a-z'’-]*/gi) || []).map(norm)
+    .filter((t) => t.length >= 5 && (DF.get(t) || 0) >= 1 && (DF.get(t) || 0) <= 3);
+  const names = [...new Set(names0.concat(mixed))].slice(0, 10);
+  // 칸마다 따로 바코드를 뽑음(바코드 칸과 이름 칸을 이어 붙이면 같은 숫자끼리 붙어 26자리가 되어 못 읽음)
+  const barsOf = (t) => String(t || '').replace(/(?<=\d)[ -](?=\d)/g, '').match(/(?<!\d)\d{8,14}(?!\d)/g) || [];
+  const bars = [...new Set([a.barcode].concat(names).flatMap(barsOf))];
+  const pool = R.all.concat(JIK);
+  // 기록번호(F·S·J와 숫자)만 보낸 경우 그 기록을 바로 줌(12/08 5쪽 시나리오 B: 새 대화에서 「F3000236099」를 이 도구로 찾으면 바코드로 읽혀 「못 찾음」이 됐음)
+  const ids = [...new Set([a.barcode].concat(names0).flatMap((t) => String(t || '').toUpperCase().match(/(?<![A-Z0-9])[FSJ]\d{5,}(?![0-9])/g) || []))];
+  const byId = ids.map((id) => pool.find((x) => x.id === id)).filter(Boolean);
+  if (byId.length) return (await Promise.all(byId.slice(0, 3).map((x) => getRecallRecord({ record_id: x.id }, env)))).join('\n\n');
+  let exact = [];
+  for (const b of bars) exact = exact.concat(pool.filter((x) => x.b === b));
+  const named = [], like = [];
+  // 어느 이름으로 찾았는지(아래 「줄인 이름」 거르기에 씀)
+  const via = new Map(); const by = (x, n) => { if (!via.has(x.id)) via.set(x.id, new Set()); via.get(x.id).add(n); };
+  // 만든 곳 이름이 제품 이름에 붙어 들어온 경우(「마루터치즈 목장 플레인 요구르트」, 기록은 이름 「마루터 목장 플레인 요거트」·만든 곳 「마루터 치즈」): 만든 곳을 빼고 남은 이름으로 다시 견줌
+  const mkIn = (x, k, ts, v) => {
+    if (x._mk === undefined) x._mk = makerKey(x.m);
+    const m = x._mk; if (m.length < 3 || !k.includes(m) || k === m) return false;
+    const k2 = k.split(m).join(''), ts2 = ts.map((t) => t.split(m).join('')).filter((t) => t.length >= 2);
+    return k2.length >= 3 && (v.includes(k2) || (ts2.length >= 2 && inorder(ts2, v)));
+  };
+  // 우리말 이름끼리 소리로만 맞은 것(표기 흔들림)은 글자로 맞은 후보 뒤에 붙임
+  const snd = [];
+  // 만든 곳이 앞이나 뒤에 붙어 온 이름(「대원헬스케어 밀크시슬」)은 그 기록의 만든 곳 소리를 떼고도 견줌
+  // 뼈대 8자 미만은 한 자도 안 다를 때만 맞는데, 자음 뼈대가 같은 다른 이름이 있어 같은 글자가 절반 이상일 때만(정관장 ↔ 생강청 막음)
+  const koHit = (x, q, n) => {
+    const fit = koNear(q, x._kb) || x._kmb.some((m) => q.length >= m.length + 5
+      && ((q.startsWith(m) && koNear(q.slice(m.length), x._kb)) || (q.endsWith(m) && koNear(q.slice(0, q.length - m.length), x._kb))));
+    return fit && (x._kb.length >= 8 || sylShare(n, x.n) >= 0.5);
+  };
+  for (const n of names) {
+    const k = rnorm(n), ts = rtoks(n); if (k.length < 2) continue;
+    const kB = k.length >= 4 ? bigrams(k) : null, tp = k.length >= 5 ? swapPrep(ts) : null;
+    const kq = /[가-힣]/.test(n) ? hangulBone(stripQty(n)) : '';
+    for (const x of pool) {
+      const v = x._n; if (v.length < 2) continue;
+      if (x._g) { if (k === v) { named.push(x); by(x, n); } continue; }
+      if (k.length >= 3 && (k === v || v.includes(k))) { named.push(x); by(x, n); continue; }
+      if ((ts.length >= 2 && inorder(ts, v)) || (v.length >= 4 && k.includes(v)) || (v.length >= 3 && ts.includes(v)) || (kB && diceOK(x._bg || (x._bg = bigrams(v)), kB))
+        || (tp && swapHit(tp, v)) || mkIn(x, k, ts, v)) { like.push(x); by(x, n); }
+      else if (kq.length >= 5 && x._kb && koHit(x, kq, n)) { snd.push(x); by(x, n); }
+    }
+  }
+  for (const x of snd) like.push(x);
+  const uniq = (L) => [...new Map(L.map((x) => [x.id, x])).values()];
+  const namedSet = new Set(named.map((x) => x.id));
+  exact = uniq(exact);
+  let pick = uniq(named.concat(like)).filter((x) => !exact.includes(x));
+  // 줄인 이름: AI가 「닥터스베스트 마그네슘」과 함께 앞의 상표를 뗀 「마그네슘」도 넘기면, 「마그네슘」만으로는 다른 회사 제품(엘리트 키즈 칼슘 마그네슘)이 걸림(12/08 여섯 번째 시험 대조)
+  // 줄인 이름으로만 걸린 기록은 뗀 앞말(상표)이 그 기록의 이름·만든 곳·영어 소리에 있을 때만 남김
+  const cutOf = new Map();
+  for (const n of names) {
+    const k = rnorm(stripQty(n)); if (k.length < 2) continue;
+    for (const o of names) {
+      const ko = rnorm(stripQty(o)); if (o === n || ko.length <= k.length || !ko.includes(k)) continue;
+      // 앞을 뗀 것만(뒤를 뗀 「Zolotus」「Pharmalia」는 상표만 남긴 이름이라 거르지 않음)
+      const d = ko.slice(0, ko.indexOf(k));
+      if (d.length >= 2) cutOf.set(n, (cutOf.get(n) || []).concat(d));
+    }
+  }
+  const dBone = new Map();
+  const related = (x, d) => {
+    if (x._n.includes(d)) return true;
+    const m = x._mk === undefined ? (x._mk = makerKey(x.m)) : x._mk;
+    if (m.length >= 2 && (m.includes(d) || d.includes(m))) return true;
+    let b = dBone.get(d); if (b === undefined) { b = /[가-힣]/.test(d) ? hangulBone(d) : latinBone(d); dBone.set(d, b); }
+    return b.length >= 4 && !!x._sb && (x._sb.includes(b) || (x._mb === undefined ? (x._mb = latinBone(x.m)) : x._mb).includes(b));
+  };
+  if (cutOf.size) pick = pick.filter((x) => { const ns = [...(via.get(x.id) || [])]; return !ns.length || ns.some((n) => !cutOf.has(n) || cutOf.get(n).some((d) => related(x, d))); });
+  const mk = norm(a.maker || '');
+  if (mk.length >= 2) pick.sort((p, q) => (norm(q.m).includes(mk) || mk.includes(norm(q.m) || '#') ? 1 : 0) - (norm(p.m).includes(mk) || mk.includes(norm(p.m) || '#') ? 1 : 0));
+  pick = pick.slice(0, 5);
+  const head = scope(R);
+  if (exact.length)
+    return `${head}\n[결과: 바로 답] 바코드가 같은 기록 ${exact.length}건이 있어요. 아래 기록을 그대로 전하세요.\n\n` + exact.map(recordAnswer).join('\n\n') + hitRule(exact);
+  // 이름이 글자 그대로 같은 기록이 딱 하나면 고르게 하지 않고 바로 답한다(12/08 시험: 「비오클」에 엉뚱한 Bio-Cleanse가 후보로 섞임)
+  const keys = new Set(names.map(rnorm).filter((k) => k.length >= 2));
+  // 영어 이름 끝 s 하나 차이는 같은 이름으로 봄(12/08 대역 시험: 「Swanson Adrenal Essential」이 Essentials 기록을 두고 고르기로 감)
+  const sEq = (a, b) => a === b || (/[a-z]$/.test(a) && /[a-z]$/.test(b) && (a + 's' === b || b + 's' === a));
+  const same = pick.filter((x) => [...keys].some((k) => sEq(x._n, k)));
+  // 같은 제품이 지금 회수 목록과 지난 기록에 함께 있으면(바코드나 만든 곳이 같음) 한 제품으로 보고 지금 목록 쪽을 쓴다
+  const grp = (x) => x.b || norm(x.m) || x.id;
+  // 그 이름을 품은 기록이 모두 한 제품일 때만 바로 답한다(「들기름」처럼 흔한 이름은 다른 회사 들기름도 걸리므로 고르기로)
+  // 이름마다 따로 본다(「비오클」과 영어 「Biocle」을 같이 넣으면 영어 쪽이 Bio-Cleanse를 끌어와도 한글 이름으로는 한 제품)
+  const clear = [...keys].filter((k) => { const h = pool.filter((x) => x._n.includes(k) || sEq(x._n, k)); return h.length && h.some((x) => sEq(x._n, k)) && new Set(h.map(grp)).size === 1; });
+  const one = clear.length > 0 && new Set(same.filter((x) => clear.some((k) => sEq(x._n, k))).map(grp)).size === 1;
+  if (one) {
+    for (let i = same.length - 1; i >= 0; i--) if (!clear.some((k) => sEq(same[i]._n, k))) same.splice(i, 1);
+    same.sort((p, q) => (p._k.includes('지난') ? 1 : 0) - (q._k.includes('지난') ? 1 : 0));
+    const x = same[0], rest = pick.length - same.length;
+    return `${head}\n[결과: 이름이 같은 기록 1건] 제품 이름이 글자 그대로 같은 기록이 하나 있어요. 고르게 하지 말고 아래 기록을 그대로 전하세요. 사용자가 만든 곳이나 바코드를 주지 않았으면 「포장의 만든 곳이 ○○(바코드 ○○)이면 이 회수 제품이에요」처럼 조건을 붙여 말하세요.${rest ? ` 이름만 비슷한 다른 기록 ${rest}건은 뺐어요.` : ''}\n\n` + recordAnswer(x) + hitRule([x]);
+  }
+  // 소리 후보(12/08 실제 에이전트 시험: 외국 제품을 「잔두 리비탈」처럼 한글로만 넘겨 영어 이름 기록을 놓침)
+  // 한글만 있는 이름을 영어 이름 기록과 소리 뼈대로 견줘 후보를 내고, 같은 제품인지는 AI가 두 이름을 읽고 가리게 한다
+  // 소리로 견줄 때는 「60캡슐」「100정」「500ml」 같은 용량을 뺌(12/08 재 봄: 「스완슨 아드레날 에센셜 60캡슐」이 용량 소리 때문에 못 찾음)
+  const kor = names.filter((n) => /[가-힣]/.test(n) && !/[a-z]/i.test(n)).map(stripQty).filter((n) => /[가-힣]/.test(n));
+  const mix = names.filter((n) => /[가-힣]/.test(n) && /[a-z]/i.test(n)).map(stripQty);
+  const again = kor.length && kor.length === names.length
+    ? '\n다시 찾기(판정을 짐작하는 일이 아니라 찾아볼 이름을 늘리는 일이에요): 외국 제품이거나 외국 제품인지 분명하지 않으면(한글 소리대로 적은 이름, 해외직구 영양제 등, 예: 「센트룸 실버」) 영어 원래 철자 후보 2~3개(예: "Centrum Silver", "Centrum")를 한글 이름과 함께 product_names에 넣어 check_product_recall을 한 번만 더 부르세요. 철자가 조금 틀려도 같은 제품인지는 도구가 목록과 대조해 알려 주고, 판정은 그 결과로만 해요. 우리나라 제품이 확실하거나 다시 불러도 못 찾으면 아래 판정 규칙대로 답하세요.'
+    : '';
+  // 상표 소리: 한글 이름의 첫 낱말, 한글로만 적은 만든 곳(「해피헬스」)
+  const korMaker = /[가-힣]/.test(a.maker || '') && !/[a-z]/i.test(a.maker || '') ? String(a.maker) : '';
+  // 만든 곳 소리는 이름으로 아무것도 못 찾았을 때만 씀(「해피헬스」가 Happy Healthy Hippie 같은 다른 회사와도 소리가 같음)
+  const mkBrands = korMaker ? [hangulBone(korMaker), hangulName(korMaker).first] : [];
+  // 상표 뼈대가 4자뿐이면(「졸로투스」 SRTS) 홀소리 열쇠가 똑같고 그 열쇠 기록이 3건 이하일 때만(뒷이름으로 풀어 주지 않음)
+  const mKeys = korMaker ? [hangulBrandKey(korMaker)].filter(Boolean) : [];
+  const keyHit = (K, x) => K.some((k) => (x._fk || []).some((r) => (KEY_N.get(r) || 0) <= 3 && keyNear(k, r)));
+  let top = [];
+  if (kor.length || korMaker || mix.length) {
+    const best = new Map(), byMaker = new Map();
+    const put = (M, x, sc) => { if (sc > (M.get(x.id)?.[0] || 0)) M.set(x.id, [sc, x]); };
+    // 줄인 이름(앞 상표를 뗀 「마그네슘」)으로만 소리가 맞은 기록도 뗀 상표가 그 기록과 이어질 때만(12/08 여섯 번째 시험 대조: 「마그네슘」 ↔ magnesium complete sleep)
+    const cutD = new Map([...cutOf].map(([n, d]) => [stripQty(n), d]));
+    const okCut = (n, x) => !cutD.has(n) || cutD.get(n).some((d) => related(x, d));
+    const korB = kor.map((n) => ({ n, first: hangulName(n).first, key: hangulBrandKey(n) }));
+    // 질문 쪽은 이름마다 한 번만 셈(12/08 실제 서버 계산 시간 초과: 기록 6천여 건마다 같은 이름 뼈대를 다시 만들었음)
+    const korQ = kor.map((n) => { const q = hangulName(n); return { n, q, pass: soriPass(q), pre: prefixPrep(n) }; });
+    const mixQ = mix.map((n) => { const q = mixedName(n); return { n, q, pass: soriPass(q) }; });
+    const rests = kor.flatMap(restBones);
+    const brands0 = korB.map((k) => k.first), bKeys0 = korB.map((k) => k.key).filter(Boolean);
+    // 상표만 맞음: 그 상표 기록이 3건 이하이거나, 이름의 다른 낱말 소리도 기록에 있을 때만(「라이프익스텐션 투퍼데이」에 Life Extension 다른 제품 5건이 뜸)
+    const ok = (b, x) => b && ((BRAND_N.get(b) || 0) <= 3 || rests.some((r) => x._sb.includes(r)));
+    for (const x of pool) {
+      if (!x._sb) continue;
+      for (const { n, q, pass, pre } of korQ) {
+        if (!okCut(n, x)) continue;
+        const sc = soriScore(q, x._sb, x._tl); if (sc >= pass) put(best, x, sc);
+        const ph = prefixHitP(pre, x._tl); if (ph) put(best, x, 0.8 + 0.1 * ph);
+      }
+      for (const { n, q, pass } of mixQ) { if (!okCut(n, x)) continue; const sc = soriScore(q, x._sb, x._tl); if (sc >= pass) put(best, x, sc); }
+      let brandsX = brands0, bKeysX = bKeys0;
+      if (cutD.size) { const kx = korB.filter((k) => okCut(k.n, x)); brandsX = kx.map((k) => k.first); bKeysX = kx.map((k) => k.key).filter(Boolean); }
+      if (ok(brandHit(brandsX, x._fb), x)) put(best, x, 0.9);
+      else if (keyHit(bKeysX, x)) put(best, x, 0.85);
+      else if (ok(brandHit(mkBrands, x._fb), x) || keyHit(mKeys, x)) put(byMaker, x, 0.9);
+    }
+    top = [...(best.size ? best : byMaker).values()].sort((p, q) => q[0] - p[0]).slice(0, 5).map((v) => v[1]);
+  }
+  // 글자로 비슷한 후보가 「이름을 품은」 강한 후보 없이 약한 것뿐이면 소리 후보를 뒤에 붙여 함께 고르게 함
+  if (pick.length && top.length && !pick.some((x) => namedSet.has(x.id)))
+    for (const x of top) if (pick.length < 5 && !pick.includes(x)) pick.push(x);
+  if (pick.length)
+    return `${head}\n[결과: 고르기] 이름이 비슷한 기록 ${pick.length}건이 있어요. 첫 줄은 「【판정】 확인 못 함(아직 제품을 못 골랐어요), 후보는 모두 회수·판매중지나 직구 차단 기록이라 포장과 같은 것이 있으면 드시지 마세요, 포장과 같은 제품을 골라 주세요」로 쓰세요. 짐작해서 판정하지 말고, 사용자에게 아래 후보를 번호(1~${pick.length})·기록번호·만든 곳·용량·바코드·사진 주소와 함께 그대로 보여 주고, 포장과 같은 제품이 있으면 그 줄의 기록번호(예: ${pick[0].id})를 보내 달라고 하세요(웹 화면은 앞 대화를 기억하지 못할 수 있어 번호보다 기록번호가 정확해요). 마지막에 「0) 이 중에 없어요」도 꼭 보여 주세요. 사용자가 기록번호나 번호를 보내면 get_recall_record로 그 한 건만 답하세요. 「0」이면 「목록에서 같은 제품을 못 찾았어요, 못 찾았다고 안전하다는 뜻은 아니에요」라고 답하세요.\n\n` +
+      pick.map((x, i) => `${i + 1}) ${recordLine(x)}`).join('\n') + `\n0) 이 중에 없어요`;
+  if (top.length)
+    return `${head}\n[결과: 소리 후보] 이름이 글자로 같은 기록은 없지만, 영어 이름을 한글로 읽으면 소리가 비슷한 외국 제품 기록이 ${top.length}건 있어요. 후보 이름을 소리 내어 읽어 보고, 사용자가 말한 이름과 같은 제품으로 들리는 후보(예: 「센트룸 실버」와 Centrum Silver)만 남기세요. 상표 소리가 같고 제품 이름이 우리말로 옮긴 같은 뜻이면(예: 「흑마늘」과 Black Garlic) 남기고, 상표만 같고 제품 종류가 다르면 빼세요.\n- 남은 후보가 있으면: 첫 줄은 「【판정】 확인 못 함(아직 제품을 못 골랐어요), 후보는 모두 회수·판매중지나 직구 차단 기록이라 포장과 같은 것이 있으면 드시지 마세요, 포장과 같은 제품을 골라 주세요」로 쓰고, 짐작해서 판정하지 말고 그 후보를 번호·기록번호·만든 곳·사진 주소와 함께 보여 주고, 포장과 같은 제품이면 그 기록번호를 보내 달라고 하세요. 마지막에 「0) 이 중에 없어요」도 꼭 보여 주세요. 기록번호를 받으면 get_recall_record로 그 한 건만 답하세요.\n- 같은 제품으로 들리는 후보가 하나도 없으면: 후보를 보여 주지 말고 「못 찾음」으로 보세요.\n\n` +
+      top.map((x, i) => `${i + 1}) ${recordLine(x)}`).join('\n') + `\n0) 이 중에 없어요` + again + MISS_RULE.replace('판정 규칙:', '못 찾음일 때 판정 규칙:');
+  return `${head}\n[결과: 못 찾음] 찾은 이름: ${names.slice(0, 3).join(', ') || '없음'}${bars.length ? ', 바코드 ' + bars.join(', ') : ''}\n회수·직구 차단 목록에서 같은 제품을 못 찾았어요. 못 찾았다고 안전하다는 뜻은 아니에요. 바코드 숫자(포장 뒤 막대 아래 13자리)를 보내 주시면 더 정확해요.` + again + MISS_RULE;
+}
+async function getRecallRecord(a, env) {
+  const R = await recallLists(env);
+  const id = String(a.record_id || '').trim().toUpperCase();
+  const x = R.all.concat(JIK).find((y) => y.id === id);
+  if (!x) return `기록번호 ${id || '(없음)'}를 못 찾았어요. check_product_recall 결과에 나온 기록번호(F·S·J로 시작)를 그대로 넣어 주세요.`;
+  return recordAnswer(x) + hitRule([x]);
+}
+
+// ---------- 건강기능식품 원료 ----------
+for (const x of HF) { x._n = norm(x.n); x._a = norm(x.a); }
+// 사람들이 흔히 부르는 이름 → 식약처 고시형 원료 이름(목록 이름과 글자가 달라 못 찾던 것만)
+const HF_ALIAS = { '오메가3': 'EPA 및 DHA 함유 유지', '오메가쓰리': 'EPA 및 DHA 함유 유지', '유산균': '프로바이오틱스', '밀크시슬': '밀크씨슬(카르두스 마리아누스) 추출물', '밀크씨슬': '밀크씨슬(카르두스 마리아누스) 추출물' };
+const DISEASE = ['완치', '치료', '치유', '낫는', '낫게', '나아', '예방', '특효', '약 끊', '약을 끊', '약 안 먹', '약 대신', '처방', '항암', '암을', '암이', '당뇨가', '혈압이 정상', '부작용 없'];
+function checkHealthIngredient(a) {
+  const q = String(a.ingredient || '').trim(); const k = norm(q);
+  const claim = String(a.claim_text || '');
+  let hits = [];
+  if (k.length >= 2) {
+    const al = HF_ALIAS[k] ? norm(HF_ALIAS[k]) : '';
+    const ex = HF.filter((x) => x._n === k || x._a === k || (al && x._n === al));
+    const part = HF.filter((x) => !ex.includes(x) && ((x._n.includes(k)) || (x._a && x._a.includes(k)) || (x._n.length >= 2 && k.includes(x._n))))
+      .sort((a, b) => (a.k === '고시형 원료' ? 0 : 1) - (b.k === '고시형 원료' ? 0 : 1)); // 고시형(누구나 쓰는 기본 원료)을 먼저
+    hits = ex.concat(part).slice(0, 6);
+  }
+  const words = DISEASE.filter((w) => claim.includes(w));
+  let out = `조회 범위: 식약처 건강기능식품 원료 ${HF.length}건(고시형 원료·개별인정형 원료, ${META.made} 기준)\n`;
+  if (hits.length) {
+    out += `[원료 찾음] 「${q}」와 맞는 원료 ${hits.length}건\n` + hits.map((x, i) =>
+      `${i + 1}) ${x.n} (${x.k})\n   인정 기능성: ${cut(x.f, 220)}\n   섭취 주의: ${cut(x.w, 220) || '없음'}\n   하루 섭취량: ${cut(x.i, 80)}`).join('\n');
+    out += `\n판정 규칙: 주장한 효과가 위 「인정 기능성」 문구 안에 있으면 근거 있음, 없으면 「근거 없음(식약처 인정 기능성에 없음, 효과가 없다는 뜻은 아님)」. 섭취 주의 문구는 줄이지 말고 「꼭 알아 둘 것」으로 그대로 전하세요. 약을 먹는 사람이면 약사·의사와 상의하라고 덧붙이세요. 한 소문에 효과 주장과 「약 끊어도 된다」 같은 치료 주장이 함께 있으면 【판정】 줄 바로 아래에 주장마다 한 줄씩 「주장 → 판정(까닭)」을 쓰세요(예: 홍국이 콜레스테롤에 좋다 → 근거 있음(식약처 인정 기능성) / 약을 끊어도 된다 → 근거 없음).`;
+  } else {
+    out += `[원료 못 찾음] 「${q}」는 식약처가 기능성을 인정한 건강기능식품 원료 목록에 없어요. 일반 식품일 수 있고, 건강기능식품으로 인정된 기능성은 없다는 뜻이에요(효과가 없다는 뜻은 아님). 외국 이름이면 원래 철자나 다른 이름으로 다시 찾아 보세요.`;
+  }
+  if (words.length)
+    out += `\n[질병 치료 표현] 주장 글에 ${words.map((w) => '「' + w + '」').join(', ')}가 있어요. 식품·건강기능식품은 질병을 예방하거나 치료한다는 표시·광고를 할 수 없어요(식품 등의 표시·광고에 관한 법률 제8조). 이 부분은 근거 없음으로 판정하고, 약을 끊거나 바꾸는 것은 의사와 상의하라고 답하세요.`;
+  // 약 이야기가 나온 주장이면, 섭취 주의 가운데 약과 관련된 문구를 그 주장 줄 까닭에 바로 쓰게 뽑아 줌
+  if (hits.length && /약|치료제|처방|복용/.test(claim)) {
+    const drug = [...new Set(hits.flatMap((x) => String(x.w || '').split(/\s*\((?:\d+|[가-하])\)\s*/))
+      .map((s) => s.trim()).filter((s) => /치료제|의약품|복용|약물|약을|약과/.test(s)))].slice(0, 3);
+    if (drug.length)
+      out += `\n[약과 함께 볼 섭취 주의] 식약처 섭취 주의에 약과 관련된 문구가 있어요: ${drug.map((s) => '「' + s + '」').join(', ')}. 약에 관한 주장 줄의 까닭에 이 문구를 그대로 함께 쓰세요.`;
+  }
+  return out;
+}
+
+// ---------- 보조금24 지원금·혜택 ----------
+let GOV_TOTAL = { at: 0, n: 0 };
+async function gov(env, params) {
+  const qs = new URLSearchParams(params); qs.set('serviceKey', env.DATA_KEY);
+  const r = await fetch(`https://api.odcloud.kr/api/gov24/v3/serviceList?${qs}`);
+  if (!r.ok) throw new Error('보조금24 응답 ' + r.status);
+  return r.json();
+}
+async function findBenefit(a, env) {
+  const kw = String(a.keyword || '').trim().slice(0, 40);
+  if (kw.length < 2) return '지원금·혜택 이름의 핵심 낱말을 두 글자 이상 넣어 주세요(예: 에너지바우처, 근로장려금).';
+  try {
+    if (!GOV_TOTAL.n || Date.now() - GOV_TOTAL.at > 6 * 3600 * 1000) { const t = await gov(env, { page: 1, perPage: 1 }); GOV_TOTAL = { at: Date.now(), n: t.totalCount || t.matchCount || 0 }; }
+    let j = await gov(env, { page: 1, perPage: 5, 'cond[서비스명::LIKE]': kw });
+    let how = '서비스 이름';
+    if (!(j.data || []).length) { j = await gov(env, { page: 1, perPage: 5, 'cond[서비스목적요약::LIKE]': kw }); how = '서비스 목적'; }
+    const d = j.data || [];
+    const head = `조회 범위: 보조금24 지금 안내 중인 서비스 ${GOV_TOTAL.n.toLocaleString('ko-KR')}건(행정안전부), 이 낱말은 방금 조회\n`;
+    if (!d.length) return head + `[결과: 없음] 「${kw}」가 이름·목적에 들어간 서비스가 보조금24 목록에 없어요. 끝난 일회성 지원금이거나 없는 지원금일 수 있어요. 「없음」만으로 사기라고 단정하지는 마세요. 그 지원금이 실제로 있었던 제도인지와 신청 기간은 find_sources에 「${kw} 제도가 실제로 있었다」로 한 번 물어 확인하고, 나온 신청 기간으로 「지금 신청」 줄도 판정하세요(먼저 find_saved_verdict에 기록이 있으면 그것을 쓰세요).` + CLAIMS_RULE;
+    return head + `[결과: ${how}에 「${kw}」가 든 서비스 ${j.matchCount ?? d.length}건 중 ${d.length}건]\n` + d.map((x, i) =>
+      `${i + 1}) ${x['서비스명']} | ${x['소관기관명'] || ''}\n   신청 기한: ${cut(x['신청기한'], 80) || '모름'} | 신청 방법: ${cut(x['신청방법'], 80) || '모름'} | 접수: ${cut(x['접수기관'], 40) || '모름'}\n   지원 내용: ${cut(x['지원내용'], 150)}\n   대상: ${cut(x['지원대상'], 120)}\n   문의: ${cut(x['전화문의'], 40) || '없음'} | 자세히: ${x['상세조회URL'] || '없음'}`).join('\n') +
+      `\n판정 규칙: 보조금24 안내는 공식 신청처와 기간이에요. 문자 속 링크·기한과 다르면 그 부분은 근거 없음이에요.` + CLAIMS_RULE;
+  } catch (e) { return `보조금24 조회가 지금 안 돼요(${e.message}). 잠시 뒤 다시 하거나, 판정은 「확인 못 함」으로 하세요.`; }
+}
+
+// ---------- 사기 문자 신호 ----------
+const SHORT = /(?<![a-z0-9-])(bit\.ly|bitly\.\w+|han\.gl|me2\.do|url\.kr|vo\.la|t\.ly|tinyurl|goo\.gl|c11\.kr|buly\.kr|zrr\.kr|rb\.gy|is\.gd|cutt\.ly|naver\.me|kko\.to|lrl\.kr|vvd\.bz|abr\.ge|shorturl\.at|rebrand\.ly|ow\.ly|buff\.ly|tiny\.cc|s\.id|t\.co\/|gg\.gg|cutt\.us|di\.do)(?![a-z0-9-])/i;
+// 링크 꼴: 흔한·악용 많은 끝말, 점을 가린 주소(kbstar[.]com·kbstar 점 com), /경로가 붙은 주소, 주소 꼴 + 「접속」 말, 한글 주소, 숫자 주소
+const TLD = 'kr|com|net|org|biz|info|xyz|top|site|shop|store|link|click|me|io|cc|ly|gl|do|gd|co|to|app|vip|online|club|live|pro|icu|cn|sbs|cfd|bond|cyou|fun|win|buzz|work|life|space|tech|website|today|world|cloud|page|dev|asia|tk|ml|ga|cf|gq|ru|hk|jp|vn|us|tw|ph|bz|so|ws|id|ad|cam|mobi|one|services|support|help|center';
+const LINK = new RegExp(['https?:\\/\\/', 'hxxps?:\\/\\/', 'www\\.',
+  `[a-z0-9-]+\\.(?:${TLD})(?:\\/|\\b)`,
+  `[a-z0-9-]+\\s*(?:\\[\\.\\]|\\(\\.\\)|\\[dot\\]|。|．|｡|\\s\\.\\s|\\s점\\s|\\sdot\\s)\\s*(?:${TLD})(?![a-z])`,
+  '[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,12}\\/[^\\s]',
+  '[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,12}\\s*(?:으로|로|에서|에|를|을)?\\s*(?:접속|들어가|클릭|방문|접근)',
+  '[가-힣a-z0-9-]*[가-힣][가-힣a-z0-9-]*\\.(?:한국|kr|com|net)(?![a-z])',
+  '(?<![\\d.])\\d{1,3}(?:\\.\\d{1,3}){3}(?![\\d.])'].join('|'), 'i');
+const SIG = [
+  ['링크', LINK, '문자 속 링크(공공기관·금융회사는 문자 링크로 신청·인증을 받지 않는 경우가 많음, 누르지 말 것)'],
+  ['짧은 주소', SHORT, '주소를 줄인 링크(실제 주소를 숨김)'],
+  ['기한 재촉', /(오늘까지|금일|당일|마감|즉시|지금 바로|\d+\s*시간\s*(이내|안에)|기한 내|서둘러|곧 (만료|소멸|정지))/, '기한을 재촉하는 말'],
+  ['앱 설치', /(앱\s*(을|를)?\s*설치|\.apk|설치\s*하(세요|시기)|원격\s*(제어|지원)|팀뷰어|애니데스크)/i, '앱 설치·원격 제어 요구(휴대폰 정보를 빼 가는 수법)'],
+  ['정보 요구', /(인증\s*번호|비밀\s*번호|계좌\s*번호|카드\s*번호|주민(등록)?\s*번호|신분증|OTP|보안\s*카드)/i, '인증번호·비밀번호·신분증 같은 정보 요구'],
+  ['돈 요구', /(송금|입금|이체|선입금|수수료|보증금|안전\s*계좌|상품권|기프트\s*카드)/, '돈을 보내라는 말'],
+  ['기관 사칭 꼴', /(\[[^\]]{0,12}(정부|정부24|건강보험|국세청|검찰|경찰|법원|우체국|택배|카드|은행|보험|증권|캐피탈|국민연금|공단|구청|시청|주민센터)[^\]]{0,8}\]|검찰청|금융감독원 직원|수사관)/, '기관 이름을 앞세운 꼴'],
+  ['가족·지인 사칭', /((엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|나야|저예요).{0,30}(폰|휴대폰|핸드폰|액정|번호|유심).{0,15}(깨|고장|바꿨|바뀌|잃어|분실|수리|정지)|이 번호로 (연락|문자|카톡)|문화상품권|구글\s*기프트|대신 (결제|송금|입금))/, '가족·지인인 척하며 폰이 고장 났다·새 번호라고 하는 꼴(메신저 피싱 수법)'],
+  ['개인 번호 발신', /(?<!\d)01[016789][-\s]?\d{3,4}[-\s]?\d{4}(?!\d)/, '휴대폰 번호(010 등)로 보낸 기관·회사 문자'],
+];
+async function checkScamMessage(a, env) {
+  const text = String(a.message_text || '').slice(0, 2000);
+  // 글이 비면 「신호 0개」로 잘못 안심시키지 않게 먼저 알림(12/08: 입력 이름을 잘못 넣으면 빈 글로 0개가 나옴)
+  if (text.replace(/\s/g, '').length < 4) return '받은 문자 글이 비어 있어요. 문자·메시지 글 전체를 message_text에 그대로 넣어 다시 부르세요(사진이면 읽은 글자 그대로). 글 없이 판정하지 마세요.';
+  const sender = String(a.sender_number || '');
+  const org = String(a.claimed_org || '').trim().slice(0, 40);
+  const found = SIG.filter(([, re]) => re.test(text + ' ' + sender)).map(([n, , why]) => `- ${n}: ${why}`);
+  let out = `[사기 신호 ${found.length}개]\n` + (found.length ? found.join('\n') : '- 정해 둔 사기 신호(링크·기한 재촉·앱 설치·정보 요구·돈 요구·기관 사칭·개인 번호)는 없어요');
+  if (org) {
+    // 금융위원회 금융회사 기본정보: 먼저 바로 조회(4초), 안 되면 12/08에 받아 둔 주요 금융회사 자료로 답함(공공데이터포털이 가끔 522로 끊김)
+    let list = null, note = '';
+    try {
+      const qs = new URLSearchParams({ resultType: 'json', numOfRows: '5', pageNo: '1', fncoNm: org, serviceKey: env.DATA_KEY });
+      const r = await fetch(`https://apis.data.go.kr/1160100/service/GetFnCoBasiInfoService/getFnCoOutl?${qs}`, { signal: AbortSignal.timeout(4000) });
+      if (!r.ok) throw new Error('응답 ' + r.status);
+      const it = (await r.json())?.response?.body?.items?.item || [];
+      const seen = new Set();
+      list = [].concat(it).filter((x) => { const k = (x.fncoTlno || '') + '|' + String(x.fncoHmpgUrl || '').replace(/^https?:\/\//, '').toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+        .slice(0, 4).map((x) => ({ n: x.fncoNm, t: x.fncoTlno, u: x.fncoHmpgUrl, d: x.basDt }));
+    } catch (e) { list = null; }
+    if (!list || !list.length) {
+      // 「KB국민은행」처럼 앞에 붙은 글자 때문에 그대로는 안 나오거나 바로 조회가 안 되면 받아 둔 자료에서 이름이 든 회사를 찾음
+      const bare = org.replace(/\s/g, '');
+      const key = Object.keys(FNCO.회사).find((k) => bare.includes(k)) || (bare.length >= 3 ? Object.keys(FNCO.회사).find((k) => k.includes(bare)) : undefined);
+      if (key) { note = ` (${list ? `「${key}」로 찾음` : '바로 조회가 안 됨'}, ${FNCO.받은날}에 받아 둔 자료)`; list = FNCO.회사[key]; }
+      else if (!list) out += `\n[금융회사 조회 실패] 금융위원회 자료가 지금 답하지 않아요. 그 회사 누리집이나 카드 뒷면 번호로 직접 확인하라고 하세요.`;
+    }
+    if (list) out += list.length ? `\n[금융위원회 금융회사 기본정보에서 「${org}」] ${list.length}건${note}\n` + list.map((x) => `- ${x.n} | 대표 전화 ${x.t || '없음'} | 누리집 ${x.u || '없음'} | 자료 기준일 ${kdate(x.d)}`).join('\n') +
+        `\n비교 규칙: 문자·전화의 번호가 위 대표 전화와 다르면 「대표 번호와 다름」이라고 알리세요. 고객센터 번호는 따로 있을 수 있으니, 그 회사 누리집이나 카드 뒷면 번호로 직접 걸어 확인하라고 하세요.`
+        : `\n[금융위원회 금융회사 기본정보] 「${org}」라는 이름의 금융회사가 목록에 없어요(이름이 조금 다를 수 있음).`;
+  }
+  out += `\n판정 규칙: 링크·앱 설치·정보 요구·돈 요구·가족·지인 사칭 중 하나라도 있으면 「사기 의심」, 기한 재촉이나 개인 번호만 있으면 「확인 못 함」으로 판정하고 그 신호를 알려 공식 번호로 직접 확인하게 하세요(판정은 근거 있음·근거 없음·사기 의심·확인 못 함 넷 중 하나). 신호가 없다고 안전하다고 말하지 마세요.${CLAIMS_RULE}\n할 일 안내: 링크는 누르지 말고 지우기, 의심되면 118(한국인터넷진흥원 불법스팸·스미싱 상담), 돈을 보냈으면 바로 112와 보낸 은행에 지급정지 요청, 금융 피해 상담 1332(금융감독원).`;
+  return out;
+}
+
+// ---------- 기상특보 ----------
+const STN = [[/서울|인천|경기|수도권/, 109, '수도권'], [/부산|울산|경남|경상남도/, 159, '부산·울산·경남'], [/대구|경북|경상북도/, 143, '대구·경북'],
+  [/광주|전남|전라남도/, 156, '광주·전남'], [/전북|전라북도|전주/, 146, '전북'], [/대전|세종|충남|충청남도/, 133, '대전·세종·충남'],
+  [/충북|충청북도|청주/, 131, '충북'], [/강원/, 105, '강원'], [/제주/, 184, '제주']];
+// 소문 속 날짜 풀기: 「오늘」「어제」「그제」, 연도 없는 「12월 10일」, 모델이 연도를 잘못 채운 날짜를 한국 시각 기준으로 맞춤
+function rumorDate(s) {
+  const raw = String(s || '').trim();
+  const now = new Date(Date.now() + 9 * 3600000);
+  const iso = (t) => t.toISOString().slice(0, 10).replace(/-/g, '');
+  const back = (n) => iso(new Date(now.getTime() - n * 86400000));
+  const today = iso(now);
+  if (!raw || /오늘|금일|지금|today/i.test(raw)) return { d: today, note: '' };
+  if (/그제|그저께/.test(raw)) return { d: back(2), note: '' };
+  if (/어제|yesterday/i.test(raw)) return { d: back(1), note: '' };
+  const md = raw.match(/^(?:(\d{4})\D+)?(\d{1,2})\s*(?:월|[-./])\s*(\d{1,2})/);
+  if (!md) return { d: ymd(raw), note: '' };
+  const pad = (x) => String(x).padStart(2, '0');
+  const mmdd = pad(md[2]) + pad(md[3]);
+  const thisYear = today.slice(0, 4) + mmdd;
+  const recent = (x) => x <= today && x >= back(6);
+  if (!md[1]) return { d: recent(thisYear) ? thisYear : (thisYear > today ? String(+today.slice(0, 4) - 1) + mmdd : thisYear), note: '' };
+  const given = md[1] + mmdd;
+  if (!recent(given) && md[1] !== today.slice(0, 4) && recent(thisYear)) return { d: thisYear, note: `(받은 연도 ${md[1]}년은 최근 6일 밖이라 올해 같은 날로 봤어요)` };
+  return { d: given, note: '' };
+}
+
+async function checkWeatherWarning(a, env) {
+  const rd = rumorDate(a.date); const d = rd.d;
+  if (d.length !== 8) return '날짜를 2026-12-02나 「오늘」「어제」처럼 넣어 주세요.';
+  const reg = String(a.region || ''); const hit = STN.find(([re]) => re.test(reg));
+  const stn = hit ? hit[1] : 108, area = hit ? hit[2] : '전국(기상청 본청)';
+  const day = new Date(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}T00:00:00Z`);
+  const prev = new Date(day.getTime() - 86400000).toISOString().slice(0, 10).replace(/-/g, '');
+  try {
+    const qs = new URLSearchParams({ dataType: 'JSON', numOfRows: '100', pageNo: '1', stnId: String(stn), fromTmFc: prev, toTmFc: d, serviceKey: env.DATA_KEY });
+    const r = await fetch(`https://apis.data.go.kr/1360000/WthrWrnInfoService/getWthrWrnList?${qs}`);
+    const j = await r.json();
+    const code = j?.response?.header?.resultCode;
+    const items = [].concat(j?.response?.body?.items?.item || []);
+    const head = `조회 범위: 기상청 기상특보 발표 목록, ${area}(지점 ${stn}), ${kdate(prev)}~${kdate(d)}${rd.note}, 오늘(한국 시각) ${kdate(rumorDate('오늘').d)}\n`;
+    if (code && code !== '00' && code !== '03') return head + `[조회 실패] 기상청 응답: ${String(j?.response?.header?.resultMsg || code).replace(/\.+$/, '')}. 기상청 특보 목록은 최근 6일까지만 조회돼요. 더 오래된 소문은 find_sources로 기상청 보도자료·기사를 찾으세요.`;
+    if (!items.length) return head + `[결과: 발표 없음] 이 기간에 이 지역 특보 발표·해제 기록이 없어요. 아주 오래된 날짜면 조회가 안 될 수 있어요.`;
+    return head + `[결과: 발표 ${items.length}건]\n` + items.map((x) => `- ${String(x.tmFc).replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/, '$1-$2-$3 $4:$5')} ${x.title}`).join('\n') +
+      `\n판정 규칙: 소문 속 시각에 그 특보(예: 대설경보)가 발표돼 있었으면 근거 있음, 다른 특보(주의보 등)였거나 없었으면 근거 없음. 「해제」 발표는 그 시각부터 끝났다는 뜻이에요.`;
+  } catch (e) { return `기상청 특보 조회가 지금 안 돼요(${e.message}). 판정은 「확인 못 함」으로 하세요.`; }
+}
+
+// ---------- 출처 찾기(정책·일반 소문, Claude 웹 검색) ----------
+async function findSources(a, env) {
+  const claim = String(a.claim || '').trim().slice(0, 300);
+  if (claim.length < 4) return '확인할 주장을 한 문장으로 넣어 주세요.';
+  // 같은 주장으로 30일 안에 찾은 출처가 있으면 다시 씀(정부 발표·기사는 바뀌지 않음, 날마다 다른 답과 돈 드는 호출을 줄임)
+  const sk = 's:' + (await keyOf(claim)).slice(2);
+  if (env.VERDICTS) {
+    const hit = await env.VERDICTS.get(sk, 'json');
+    if (hit?.text) return hit.text.replace('[출처 찾기 결과]', `[출처 찾기 결과, ${hit.date}에 찾은 출처를 다시 씀]`);
+  }
+  if (!env.CLAUDE_API_KEY) return '출처 찾기가 아직 준비되지 않았어요(서버 설정). 판정은 「확인 못 함」으로 하세요.';
+  if (env.VERDICTS) { // 하루 상한(돈이 드는 AI 호출을 막 부르지 못하게)
+    const ck = 'cap:' + new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    const used = parseInt((await env.VERDICTS.get(ck)) || '0', 10);
+    if (used >= (parseInt(env.SOURCES_DAILY_CAP || '100', 10))) return '오늘 출처 찾기 횟수를 다 썼어요. 판정은 「확인 못 함」으로 하고, 정부 누리집·정책브리핑에서 직접 확인하라고 안내하세요.';
+    await env.VERDICTS.put(ck, String(used + 1), { expirationTtl: 3 * 86400 });
+  }
+  const sys = '너는 한국 생활 소문을 확인하는 조사원이다. 웹 검색으로 정부·공공기관 발표(누리집, 보도자료, 해명자료)와 언론사 팩트체크·기사를 찾아 주장이 맞는지 판정한다. 블로그·카페·유튜브는 근거로 쓰지 않는다. 출처가 둘 이상 없으면 판정은 「확인 못 함」이다. 지원금·제도·행사·신청 이야기면 이유에 발표 날짜와 신청·시행 기간(시작일·마감일)을 꼭 넣는다(차수가 여럿이면 차수마다). 검색 중간에 설명 글을 쓰지 말고, 검색이 끝나면 JSON 하나만 쓴다(앞뒤 설명 없이, 큰따옴표 안에 줄바꿈 없이): {"verdict":"근거 있음|근거 없음|확인 못 함","why":"쉬운 한국어 세 문장 이내, 날짜는 YYYY-MM-DD","sources":[{"title":"","publisher":"","date":"YYYY-MM-DD","url":""}]}';
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': env.CLAUDE_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 8000, system: sys,
+        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3, user_location: { type: 'approximate', country: 'KR', timezone: 'Asia/Seoul' } }],
+        messages: [{ role: 'user', content: `오늘은 ${new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)}이다. 확인할 주장: 「${claim}」` }] }),
+    });
+    const j = await r.json();
+    if (!r.ok) return `출처 찾기 실패(${r.status} ${j?.error?.type || ''}). 판정은 「확인 못 함」으로 하세요.`;
+    // 인용이 붙으면 답이 여러 조각으로 오므로 조각을 그대로 잇고, 맨 마지막 JSON 덩어리를 읽는다
+    const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    let o = null;
+    for (let i = text.lastIndexOf('{"verdict"'); i >= 0 && !o; i = text.lastIndexOf('{"verdict"', i - 1)) {
+      const e = text.lastIndexOf('}'); try { o = JSON.parse(text.slice(i, e + 1)); } catch (x) { o = null; }
+      if (i === 0) break;
+    }
+    if (!o) { const m = text.match(/\{[\s\S]*\}/); try { o = m && JSON.parse(m[0]); } catch (x) { o = null; } }
+    if (!o) return `출처를 정리하지 못했어요. 판정은 「확인 못 함」으로 하세요.${env.DEBUG_SOURCES ? '\n[디버그] ' + j.stop_reason + ' ' + JSON.stringify(j.usage) + ' ' + (j.content || []).map((c) => c.type).join(',') + ' ' + text.slice(-400) : ''}`;
+    const src = (o.sources || []).filter((s) => /^https?:\/\//.test(s.url || '')).slice(0, 4);
+    const verdict = src.length >= 2 ? o.verdict : '확인 못 함';
+    const out = `[출처 찾기 결과] 판정 후보: ${verdict}${src.length < 2 ? '(출처가 둘 미만이라 짐작하지 않음)' : ''}\n이유: ${cut(o.why, 300)}\n출처:\n` +
+      (src.length ? src.map((s, i) => `${i + 1}) ${s.publisher || ''} 「${cut(s.title, 80)}」 ${s.date || ''} ${s.url}`).join('\n') : '없음') +
+      `\n주의: AI가 웹에서 찾은 출처예요. 답할 때 출처 이름과 날짜를 함께 보여 주세요.` + CLAIMS_RULE;
+    // 출처가 둘 이상일 때만 남김(못 찾은 결과를 30일 동안 굳히지 않음)
+    if (env.VERDICTS && src.length >= 2) await env.VERDICTS.put(sk, JSON.stringify({ date: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), text: out }), { expirationTtl: 30 * 86400 });
+    return out;
+  } catch (e) { return `출처 찾기가 지금 안 돼요(${e.message}). 판정은 「확인 못 함」으로 하세요.`; }
+}
+
+// ---------- 판정 기록 ----------
+const VERDICTS = ['근거 있음', '근거 없음', '사기 의심', '확인 못 함'];
+const keyOf = async (s) => { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(norm(s))); return 'v:' + [...new Uint8Array(h)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join(''); };
+async function findSavedVerdict(a, env) {
+  const claim = String(a.claim || '').trim().slice(0, 300);
+  if (!env.VERDICTS) return '판정 기록이 아직 준비되지 않았어요. 그냥 새로 확인하세요.';
+  if (norm(claim).length < 4) return '주장을 한 문장으로 넣어 주세요.';
+  const exact = await env.VERDICTS.get(await keyOf(claim), 'json');
+  if (exact) return `[기록 있음] 같은 주장을 ${exact.first} 처음 확인했어요(확인 ${exact.count}번).\n주장: ${exact.claim}\n판정: ${exact.verdict}\n근거: ${exact.reason}\n출처: ${exact.sources || '없음'}\n규칙: 회수·특보·지원금처럼 바뀌는 목록은 기록이 있어도 도구로 다시 조회하고, 결과가 같으면 「처음 확인한 날」과 함께 답하세요. 웹 출처 찾기(find_sources)는 다시 부르지 말고 위 근거·출처를 그대로 쓰세요(이미 찾은 정부 발표·기사는 바뀌지 않아요).`;
+  const ls = await env.VERDICTS.list({ prefix: 'v:', limit: 1000 });
+  const kB = bigrams(norm(claim)); let best = null, bs = 0;
+  for (const k of ls.keys) { const c = k.metadata?.c || ''; const s = dice(norm(c), kB); if (s > bs) { bs = s; best = k; } }
+  if (best && bs >= 0.75) {
+    const v = await env.VERDICTS.get(best.name, 'json');
+    if (v) return `[비슷한 기록 있음, 닮은 정도 ${Math.round(bs * 100)}%] ${v.first} 처음 확인\n주장: ${v.claim}\n판정: ${v.verdict}\n근거: ${v.reason}\n출처: ${v.sources || '없음'}\n규칙: 같은 주장인지 먼저 보고, 같으면 이 판정을 쓰되 바뀌는 목록은 다시 조회하세요. 웹 출처 찾기(find_sources)는 다시 부르지 말고 위 근거·출처를 그대로 쓰세요.`;
+  }
+  return '[기록 없음] 처음 보는 주장이에요. 도구로 확인한 뒤 save_verdict로 남기세요.';
+}
+// 판정 기록에 남기기 전에 개인 번호를 지움(전화·계좌·카드·주민번호·메일), 열쇠는 지우기 전 문장으로 만들어 같은 주장 찾기는 그대로
+const DATE_LIKE = /^(19|20)\d\d-\d{1,2}-\d{1,2}$/;
+// 붙여 쓴 숫자(계좌 등 10~14자리)도 지우되, 검사 숫자가 맞는 바코드(GTIN)는 남김, 붙여 쓴 주민번호는 검사 숫자로 먼저 가림
+const gtinOk = (d) => { const n = [...d].map(Number); const c = n.pop(); const t = n.reverse().reduce((x, v, i) => x + v * (i % 2 ? 1 : 3), 0); return (10 - (t % 10)) % 10 === c; };
+const rrnOk = (d) => /^\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[1-8]\d{6}$/.test(d) && (11 - ([2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5].reduce((x, w, i) => x + w * +d[i], 0) % 11)) % 10 === +d[12];
+const bareNum = (m, at, all) => (/바코드\D{0,3}$/.test(all.slice(Math.max(0, at - 8), at)) ? m : m.length === 13 && rrnOk(m) ? '[주민번호]' : [12, 13, 14].includes(m.length) && gtinOk(m) ? m : '[번호]');
+export const maskPersonal = (s) => String(s || '')
+  .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[메일]')
+  .replace(/(?<!\d)\d{6}\s*-\s*[1-8]\d{6}(?!\d)/g, '[주민번호]')
+  .replace(/(?<!\d)01[016789][-. ]?\d{3,4}[-. ]?\d{4}(?!\d)/g, '[전화번호]')
+  .replace(/(?<![\d-])\d{2,6}(-\d{2,8}){2,3}(?![\d-])/g, (m) => (DATE_LIKE.test(m) ? m : '[번호]'))
+  .replace(/(?<![\d.])\d{2,6}([ .]\d{2,8}){2,3}(?![\d.])/g, (m) => (m.replace(/\D/g, '').length >= 10 ? '[번호]' : m))
+  .replace(/(?<![A-Za-z\d-])\d{10,14}(?![\d-])/g, bareNum)
+  .replace(/(?<!\d)\d{15,}(?!\d)/g, '[번호]');
+const SAFE_ASK = /(먹어도|마셔도|드셔도|써도|사용해도)\s*(된|돼|되|괜찮)(?!지\s*않)|안전하(?!지\s*않)|괜찮(?!지\s*않)|문제\s*없/;
+const RECALL_WORD = /회수|판매중지|판매 중지|위해식품|차단|반입/;
+async function saveVerdict(a, env) {
+  if (!env.VERDICTS) return '판정 기록이 아직 준비되지 않았어요.';
+  const claim = String(a.claim || '').trim().slice(0, 300);
+  const verdict = String(a.verdict || '').trim();
+  if (norm(claim).length < 4) return '주장을 한 문장으로 넣어 주세요.';
+  if (!VERDICTS.includes(verdict)) return `판정은 ${VERDICTS.join(', ')} 중 하나여야 해요.`;
+  // 「확인 못 함」은 남기지 않음(조회가 잠깐 안 된 것까지 다음 사람에게 같은 답으로 가면 안 됨, 12/08 심사 지적)
+  if (verdict === '확인 못 함') return '[기록 안 함] 「확인 못 함」은 남기지 않아요. 다음에 같은 소문이 오면 도구로 다시 확인하세요.';
+  // 거꾸로 읽히는 기록 막기(12/08 대역 시험: 「바코드 … 제품을 먹어도 된다」를 회수 대상이라는 뜻으로 「근거 있음」 저장)
+  if (verdict === '근거 있음' && SAFE_ASK.test(claim) && RECALL_WORD.test(`${a.reason || ''} ${a.sources || ''}`))
+    return '[기록 안 함] 주장 문장이 「먹어도 된다·괜찮다」인데 근거는 회수·차단이라 거꾸로 읽혀요. 주장을 「(제품 이름)은 회수·판매중지 대상이다」로 바꿔 「근거 있음」으로 다시 남기세요.';
+  const key = await keyOf(claim);
+  const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+  const old = await env.VERDICTS.get(key, 'json');
+  const shown = maskPersonal(claim);
+  const v = { claim: shown, verdict, reason: maskPersonal(String(a.reason || '').slice(0, 400)), sources: maskPersonal(String(a.sources || '').slice(0, 400)), first: old?.first || today, last: today, count: (old?.count || 0) + 1 };
+  // 반년 동안 다시 안 쓰인 기록은 저절로 지워짐(남길 때마다 다시 반년)
+  await env.VERDICTS.put(key, JSON.stringify(v), { metadata: { c: shown.slice(0, 200) }, expirationTtl: 180 * 86400 });
+  return `[기록함] ${today}, 판정 「${verdict}」${old ? `(처음 확인 ${old.first}, ${v.count}번째)` : ''}`;
+}
+
+// ---------- 도구 목록(빌더 릴리즈 때 고정) ----------
+const S = (props, req) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
+export const TOOLS = [
+  { name: 'check_product_recall', title: '제품 회수·직구 차단 확인',
+    description: '식품·건강기능식품이 회수·판매중지됐거나 해외직구 위해식품(들여올 수 없는 제품)인지 공식 목록에서 찾습니다. 식약처 지금 회수 중 목록(30분마다 새로 조회), 행정안전부 지난 회수 기록, 식약처 해외직구 위해식품 목록을 함께 봅니다. 사용자가 제품 포장 사진이나 제품 이름·바코드를 보내면 이 도구를 쓰세요. 바코드가 같으면 그 기록을 바로 주고, 이름만 비슷하면 고를 후보(기록번호 포함)를 줍니다. 후보가 오면 짐작해서 판정하지 말고 사용자에게 번호로 고르게 한 뒤 get_recall_record를 부르세요.',
+    inputSchema: S({
+      product_names: { type: 'array', items: { type: 'string' }, description: '포장에서 읽은 제품 이름. 한글 이름, 영어 등 원래 철자, 줄인 이름을 따로따로 넣으세요(예: ["비오클", "KIDZPLAN 비오클 BIOCLE", "BIOCLE"]). 최대 8개' },
+      barcode: { type: 'string', description: '포장의 바코드 숫자(8~14자리). 모르면 빈 글자' },
+      maker: { type: 'string', description: '만든 곳·수입한 곳 회사 이름. 모르면 빈 글자' },
+    }, ['product_names']),
+    annotations: { readOnlyHint: true, openWorldHint: true } },
+  { name: 'get_recall_record', title: '고른 제품의 회수 기록 보기',
+    description: 'check_product_recall이 준 후보 중 사용자가 고른 제품 한 건의 기록(회수 사유·등급·대상·할 일·출처)을 그대로 돌려줍니다. 사용자가 번호를 고르면 그 줄의 기록번호를 넣으세요.',
+    inputSchema: S({ record_id: { type: 'string', description: '후보 줄의 기록번호(F, S, J로 시작. 예: F123456)' } }, ['record_id']),
+    annotations: { readOnlyHint: true } },
+  { name: 'check_health_ingredient', title: '건강 원료 인정 기능성·섭취 주의 확인',
+    description: '건강 정보(유튜브·단톡방·광고)에 나온 원료가 식약처가 인정한 건강기능식품 원료인지, 인정된 기능성 문구와 섭취 주의 문구가 무엇인지 찾습니다. 주장 글을 함께 넣으면 「완치」「약 끊어도」 같은 질병 치료 표현도 짚습니다. 원료가 여러 개면 원료마다 따로 부르세요.',
+    inputSchema: S({
+      ingredient: { type: 'string', description: '원료 이름 하나(예: 홍국, 밀크씨슬, 블루베리, 비타민D)' },
+      claim_text: { type: 'string', description: '그 원료에 대해 주장한 문장 그대로(예: 「홍국 먹으면 고지혈증 약 끊어도 된다」). 없으면 빈 글자' },
+    }, ['ingredient']),
+    annotations: { readOnlyHint: true } },
+  { name: 'find_benefit', title: '지원금·혜택 공식 안내 찾기',
+    description: '문자·소문에 나온 지원금·혜택이 정부 보조금24(행정안전부) 목록에 지금 있는지, 있으면 공식 신청 기한·신청 방법·접수 기관·문의처를 찾습니다. 「○○지원금 신청하세요」 같은 문자를 받으면 쓰세요.',
+    inputSchema: S({ keyword: { type: 'string', description: '지원금·혜택 이름의 핵심 낱말(예: 에너지바우처, 근로장려금, 고유가 피해지원금)' } }, ['keyword']),
+    annotations: { readOnlyHint: true, openWorldHint: true } },
+  { name: 'check_scam_message', title: '사기 문자 신호 확인',
+    description: '받은 문자·메시지에서 사기 신호(링크, 짧은 주소, 기한 재촉, 앱 설치, 인증번호·비밀번호 요구, 돈 요구, 기관 사칭 꼴, 가족·지인 사칭, 휴대폰 번호 발신)를 규칙으로 찾고, 금융회사 이름을 넣으면 금융위원회 금융회사 기본정보의 대표 전화와 비교할 수 있게 돌려줍니다. 문자·메시지 캡처가 오면 내용 확인과 함께 꼭 쓰세요.',
+    inputSchema: S({
+      message_text: { type: 'string', description: '받은 문자·메시지 글 전체(사진이면 읽은 글자 그대로)' },
+      sender_number: { type: 'string', description: '보낸 번호. 모르면 빈 글자' },
+      claimed_org: { type: 'string', description: '문자가 자기라고 밝힌 금융회사 이름(예: 국민은행, 신한카드). 금융회사가 아니거나 없으면 빈 글자' },
+    }, ['message_text']),
+    annotations: { readOnlyHint: true, openWorldHint: true } },
+  { name: 'check_weather_warning', title: '기상특보 발표 확인',
+    description: '「○월 ○일 ○시에 ○○에 대설경보가 내렸대」 같은 재난·날씨 소문을 기상청 기상특보 발표 목록과 대조합니다. 그 날짜와 전날의 발표·해제 목록을 돌려줍니다. 기상청 조회는 오늘부터 6일 전까지만 됩니다. 그보다 오래된 날짜면 이 도구 대신 find_sources를 쓰세요.',
+    inputSchema: S({
+      date: { type: 'string', description: '소문 속 날짜(예: 2026-12-02). 소문이 「오늘」「어제」라고 했거나 연도가 없으면 그 말 그대로(예: 오늘, 어제, 12월 2일)' },
+      region: { type: 'string', description: '소문 속 지역(예: 서울, 부산, 강원). 모르면 빈 글자(전국)' },
+    }, ['date']),
+    annotations: { readOnlyHint: true, openWorldHint: true } },
+  { name: 'find_sources', title: '공식 발표·팩트체크 출처 찾기',
+    description: '다른 도구의 목록으로 판정할 수 없는 정책·사회 소문(예: 「농협이 60세 이상에게 매년 35만 원 준대」, 지원금의 지난 신청 기간)을 정부 발표·해명자료·언론 팩트체크에서 찾아 판정 후보와 출처(기관·제목·날짜·주소)를 돌려줍니다. 출처가 둘 미만이면 「확인 못 함」입니다. 건강·제품·지원금 목록 도구를 먼저 쓰고, 그래도 모를 때만 쓰세요.',
+    inputSchema: S({ claim: { type: 'string', description: '확인할 주장 한 문장(예: 「고유가 피해지원금 2차 신청은 오늘까지다」)' } }, ['claim']),
+    annotations: { readOnlyHint: true, openWorldHint: true } },
+  { name: 'find_saved_verdict', title: '예전 판정 기록 찾기',
+    description: '같거나 비슷한 주장을 예전에 판정한 기록이 있는지 찾습니다. 있으면 처음 확인한 날짜와 판정·근거를 돌려줘 같은 소문에 같은 답을 하게 합니다. 주장을 확인하기 전에 먼저 부르세요. 사용자 이름·번호 같은 개인 정보는 넣지 마세요.',
+    inputSchema: S({ claim: { type: 'string', description: '주장을 개인 정보 없이 한 문장으로 다듬은 것(예: 「고유가 피해지원금 2차 신청을 문자 링크로 받는다」)' } }, ['claim']),
+    annotations: { readOnlyHint: true } },
+  { name: 'save_verdict', title: '판정 기록 남기기',
+    description: '도구로 확인해 판정한 주장을 기록합니다(주장 문장·판정·근거·출처와 날짜만, 사용자 사진·글·개인 정보는 남기지 않음). 다음에 같은 소문이 오면 find_saved_verdict로 같은 답을 합니다.',
+    inputSchema: S({
+      claim: { type: 'string', description: '개인 정보 없이 다듬은 주장 한 문장' },
+      verdict: { type: 'string', enum: VERDICTS, description: '판정: 근거 있음, 근거 없음, 사기 의심, 확인 못 함 중 하나' },
+      reason: { type: 'string', description: '판정 근거 한두 문장(조회한 기관과 결과)' },
+      sources: { type: 'string', description: '출처 이름·주소를 쉼표로. 없으면 빈 글자' },
+    }, ['claim', 'verdict', 'reason']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } },
+];
+const RUN = { check_product_recall: checkProductRecall, get_recall_record: getRecallRecord, check_health_ingredient: checkHealthIngredient,
+  find_benefit: findBenefit, check_scam_message: checkScamMessage, check_weather_warning: checkWeatherWarning, find_sources: findSources,
+  find_saved_verdict: findSavedVerdict, save_verdict: saveVerdict };
+
+export async function callTool(name, args, env) {
+  const f = RUN[name]; if (!f) throw Object.assign(new Error('없는 도구: ' + name), { code: -32602 });
+  return await f(args || {}, env);
+}
+
+// ---------- JSON-RPC ----------
+const INSTRUCTIONS = '생활 소문·문자·제품을 공공 자료 원문으로 확인하는 도구 모음입니다. 사진·캡처에서 읽은 글을 주장 하나하나로 나눈 뒤, 제품은 check_product_recall, 건강 원료는 check_health_ingredient, 지원금은 find_benefit, 문자는 check_scam_message, 재난·날씨는 check_weather_warning, 그 밖은 find_sources로 확인하세요. 판정은 근거 있음·근거 없음·사기 의심·확인 못 함 중 하나이고, 「안전합니다」라고 말하지 않습니다.';
+async function rpc(msg, env) {
+  const { id, method, params } = msg || {};
+  const ok = (result) => ({ jsonrpc: '2.0', id, result });
+  const err = (code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+  if (!msg || msg.jsonrpc !== '2.0' || typeof method !== 'string') return err(-32600, 'Invalid Request');
+  if (id === undefined) return null; // 알림(notifications/*)은 답하지 않음
+  switch (method) {
+    case 'initialize': {
+      const want = params?.protocolVersion;
+      return ok({ protocolVersion: VERSIONS.includes(want) ? want : VERSIONS[1], capabilities: { tools: { listChanged: false } }, serverInfo: SERVER, instructions: INSTRUCTIONS });
+    }
+    case 'ping': return ok({});
+    case 'tools/list': return ok({ tools: TOOLS });
+    case 'tools/call': {
+      const name = params?.name;
+      if (!RUN[name]) return err(-32602, '없는 도구: ' + name);
+      try { const text = await callTool(name, params?.arguments, env); return ok({ content: [{ type: 'text', text }], isError: false }); }
+      catch (e) { return ok({ content: [{ type: 'text', text: '도구 실행 중 오류: ' + e.message + ' (판정은 「확인 못 함」으로 하세요)' }], isError: true }); }
+    }
+    case 'resources/list': return ok({ resources: [] });
+    case 'prompts/list': return ok({ prompts: [] });
+    default: return err(-32601, 'Method not found: ' + method);
+  }
+}
+export async function handleMcp(req, env) {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, GET, DELETE, OPTIONS', 'access-control-expose-headers': 'mcp-session-id' };
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (req.method !== 'POST') return new Response('POST only', { status: 405, headers: { ...cors, allow: 'POST' } });
+  if (env.MCP_TOKEN) {
+    const h = req.headers.get('authorization') || ''; const k = req.headers.get('x-api-key') || '';
+    if (h !== 'Bearer ' + env.MCP_TOKEN && k !== env.MCP_TOKEN) return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Unauthorized' } }, { status: 401, headers: cors });
+  }
+  let body; try { body = await req.json(); } catch { return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, { status: 400, headers: cors }); }
+  const batch = Array.isArray(body);
+  const outs = (await Promise.all((batch ? body : [body]).map((m) => rpc(m, env)))).filter(Boolean);
+  if (!outs.length) return new Response(null, { status: 202, headers: cors });
+  return Response.json(batch ? outs : outs[0], { headers: cors });
+}
