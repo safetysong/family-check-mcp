@@ -1,9 +1,9 @@
 {
   "name": "family-check-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "생활 소문·제품 확인 MCP 서버(Streamable HTTP)",
+  "description": "해외직구·회수 먹거리 안전 검사 MCP 서버(Streamable HTTP)",
   "scripts": { "start": "node server.js" },
   "engines": { "node": ">=22" }
 }

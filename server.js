@@ -62,4 +62,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 const port = Number(process.env.PORT) || 8000;
+// 플랫폼이 멈추라고 하면(SIGTERM) 받던 요청만 마치고 바로 끝냄
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
 server.listen(port, '0.0.0.0', () => console.log(`family-check MCP 서버 준비, 포트 ${port}, 열쇠 ${NAMES.filter((n) => env[n]).join(',') || '없음'}`));
