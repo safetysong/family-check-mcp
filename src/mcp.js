@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.9' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.10' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -1419,7 +1419,10 @@ const RUN = { check_import_ingredients: checkImportIngredients, check_product_li
 
 // 1.9.0부터 내놓는 도구는 문자·지원금 확인 넷뿐(먹거리 도구 코드는 남겨 두되 목록·호출에서 뺌)
 const ACTIVE = new Set(['check_scam_message', 'find_benefit', 'find_saved_verdict', 'save_verdict']);
-const LISTED = TOOLS.filter((t) => ACTIVE.has(t.name));
+// 내놓는 목록에서는 필수 칸 표시(required)를 빼고 빠진 칸은 아래 callTool이 「입력 빠짐」으로 돌려줌: 모델이 도구를 빈 값으로 부르면 플랫폼이 필수 칸 검사에서 답 전체를 오류(HTTP 500)로 끝내기 때문(12/09 운영 2.2, 서른네 번 중 두 번)
+const REQ = Object.fromEntries(TOOLS.map((t) => [t.name, t.inputSchema.required || []]));
+const LISTED = TOOLS.filter((t) => ACTIVE.has(t.name)).map((t) => { const { required, ...rest } = t.inputSchema; return { ...t, inputSchema: rest }; });
+const missingArgs = (name, args) => (REQ[name] || []).filter((k) => { const v = args?.[k]; return v === undefined || v === null || (typeof v === 'string' && !v.trim()); });
 // 시험용: 꺼 둔 도구(먹거리 도구)도 부름, 서버 요청(tools/call)은 아래 callTool만 씀
 export async function callToolAll(name, args, env) {
   const f = Object.hasOwn(RUN, name) ? RUN[name] : null; if (!f) throw new Error('없는 도구');
@@ -1427,6 +1430,8 @@ export async function callToolAll(name, args, env) {
 }
 export async function callTool(name, args, env) {
   const f = ACTIVE.has(name) && Object.hasOwn(RUN, name) ? RUN[name] : null; if (!f) throw Object.assign(new Error('없는 도구: ' + safeText(name, 60)), { code: -32602 });
+  const miss = missingArgs(name, args);
+  if (miss.length) throw Object.assign(new Error(miss.join(', ')), { missing: true });
   // 모든 답 맨 위에 같은 고정 줄(「」 안의 글은 인용한 자료라는 표시)
   return DATA_HEAD + '\n' + await f(args || {}, env);
 }
@@ -1450,7 +1455,10 @@ async function rpc(msg, env) {
       const name = params?.name;
       if (typeof name !== 'string' || !ACTIVE.has(name)) return err(-32602, '없는 도구: ' + safeText(name, 60));
       try { const text = await callTool(name, params?.arguments, env); return ok({ content: [{ type: 'text', text }], isError: false }); }
-      catch (e) { return ok({ content: [{ type: 'text', text: `${DATA_HEAD}\n[조회 실패] 도구 실행 중 오류(${q(e && e.message, 120)})\n이때 판정: 확인 못 함` }], isError: true }); }
+      catch (e) {
+        if (e && e.missing) return ok({ content: [{ type: 'text', text: `${DATA_HEAD}\n[입력 빠짐] 꼭 넣을 칸(${q(e.message, 80)})이 비어 있어요, 사용자가 보낸 글로 칸을 채워 이 도구를 다시 부르세요` }], isError: true });
+        return ok({ content: [{ type: 'text', text: `${DATA_HEAD}\n[조회 실패] 도구 실행 중 오류(${q(e && e.message, 120)})\n이때 판정: 확인 못 함` }], isError: true });
+      }
     }
     case 'resources/list': return ok({ resources: [] });
     case 'prompts/list': return ok({ prompts: [] });
