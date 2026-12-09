@@ -6,14 +6,14 @@ import SQ from '../data/sq.json' with { type: 'json' };
 import HF from '../data/hf.json' with { type: 'json' };
 import REC_BACKUP from '../data/rec_backup.json' with { type: 'json' };
 import META from '../data/meta.json' with { type: 'json' };
-import FNCO from '../data/fnco.json' with { type: 'json' };
 import { checkImportIngredients, ingredName, ingredHits } from './ingred.js';
+import { compareMessage, howToCheck, shortHow, benefitName, findOrg as findOrgSafe, isMobile, findHosts, HOST_LIMIT } from './scam.js';
 import { safeText, q, DATA_HEAD, plainText } from './safe.js';
 const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 씀
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.8.0' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.0' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -710,12 +710,14 @@ async function findBenefit(a, env) {
     const head = `조회 범위: 보조금24 지금 안내 중인 서비스 ${(Number(GOV_TOTAL.n) || 0).toLocaleString('ko-KR')}건(행정안전부), 이 낱말은 방금 조회\n`;
     const kq = q(kw, 40);
     if (!d.length) return head + `[결과: 없음] ${kq}가 이름·목적에 들어간 서비스가 보조금24 목록에 없음, 끝난 일회성 지원금이거나 없는 지원금일 수 있음` +
+      `\n판정 문구: 【판정】 근거 없음(보조금24에서 지금 안내 중인 지원금 가운데 ${kq}가 든 것이 없어요), 문자 링크로 신청하지 말고 정부24·보조금24에서 직접 찾아보세요` +
       `\n결과의 뜻: 「없음」만으로는 사기로 정해지지 않음` +
       `\n이 목록으로 알 수 없는 것: 그 지원금이 실제로 있었던 제도인지, 지난 신청 기간(보조금24 목록은 지금 안내 중인 서비스만 실림), 지난 신청 기간이 「지금 신청」 주장의 판정 근거` + CLAIMS_RULE;
     return head + `[결과: ${how}에 ${kq}가 든 서비스 ${Number(j.matchCount ?? d.length) || d.length}건 중 ${d.length}건]\n` + d.map((x, i) =>
       `${i + 1}) ${q(x['서비스명'], 80)} | ${q(x['소관기관명'], 40)}\n   신청 기한: ${q(x['신청기한'], 80, '모름')} | 신청 방법: ${q(x['신청방법'], 80, '모름')} | 접수: ${q(x['접수기관'], 40, '모름')}\n   지원 내용: ${q(x['지원내용'], 150)}\n   대상: ${q(x['지원대상'], 120)}\n   문의: ${q(x['전화문의'], 40)} | 자세히: ${q(x['상세조회URL'], 200)}`).join('\n') +
+      `\n판정 문구: 【판정】 근거 있음(보조금24에 ${kq}가 든 안내가 있어요), 신청은 문자 링크 말고 보조금24 안내의 신청 방법으로 하세요` +
       `\n판정 기준: 보조금24 안내가 공식 신청처와 기간, 문자 속 링크·기한이 이와 다르면 그 부분은 근거 없음` + CLAIMS_RULE;
-  } catch (e) { return `[조회 실패] 보조금24 조회가 지금 안 됨(${q(e.message, 80)})\n이때 판정: 확인 못 함`; }
+  } catch (e) { return `[조회 실패] 보조금24 조회가 지금 안 됨(${q(e.message, 80)})\n이때 판정: 확인 못 함\n판정 문구: 【판정】 확인 못 함(보조금24 조회가 지금 안 돼요), 정부24·보조금24에서 직접 찾아보세요`; }
 }
 
 // ---------- 사기 문자 신호 ----------
@@ -727,57 +729,121 @@ const LINK = new RegExp(['https?:\\/\\/', 'hxxps?:\\/\\/', 'www\\.',
   `[a-z0-9-]+\\s*(?:\\[\\.\\]|\\(\\.\\)|\\[dot\\]|。|．|｡|\\s\\.\\s|\\s점\\s|\\sdot\\s)\\s*(?:${TLD})(?![a-z])`,
   '[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,12}\\/[^\\s]',
   '[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,12}\\s*(?:으로|로|에서|에|를|을)?\\s*(?:접속|들어가|클릭|방문|접근)',
-  '[가-힣a-z0-9-]*[가-힣][가-힣a-z0-9-]*\\.(?:한국|kr|com|net)(?![a-z])',
+  '(?<![가-힣a-z0-9-])[a-z0-9-]{0,30}[가-힣][가-힣a-z0-9-]{0,40}\\.(?:한국|kr|com|net)(?![a-z])',
   '(?<![\\d.])\\d{1,3}(?:\\.\\d{1,3}){3}(?![\\d.])'].join('|'), 'i');
 const SIG = [
   ['링크', LINK, '문자 속 링크(공공기관·금융회사는 문자 링크로 신청·인증을 받지 않는 경우가 많음, 누르지 말 것)'],
   ['짧은 주소', SHORT, '주소를 줄인 링크(실제 주소를 숨김)'],
-  ['기한 재촉', /(오늘까지|금일|당일|마감|즉시|지금 바로|\d+\s*시간\s*(이내|안에)|기한 내|서둘러|곧 (만료|소멸|정지))/, '기한을 재촉하는 말'],
+  ['기한 재촉', /(오늘까지|오늘 ?(중|마감)|(금일|당일) ?(까지|중|내|마감)|마감 ?임박|즉시|지금 바로|\d+\s*시간\s*(이내|안에)|기한 내|서둘러|곧 (만료|소멸|정지))/, '기한을 재촉하는 말'],
   ['앱 설치', /(앱\s*(을|를)?\s*설치|\.apk|설치\s*하(세요|시기)|원격\s*(제어|지원)|팀뷰어|애니데스크)/i, '앱 설치·원격 제어 요구(휴대폰 정보를 빼 가는 수법)'],
-  ['정보 요구', /(인증\s*번호|비밀\s*번호|계좌\s*번호|카드\s*번호|주민(등록)?\s*번호|신분증|OTP|보안\s*카드)/i, '인증번호·비밀번호·신분증 같은 정보 요구'],
-  ['돈 요구', /(송금|입금|이체|선입금|수수료|보증금|안전\s*계좌|상품권|기프트\s*카드)/, '돈을 보내라는 말'],
-  ['기관 사칭 꼴', /(\[[^\]]{0,12}(정부|정부24|건강보험|국세청|검찰|경찰|법원|우체국|택배|카드|은행|보험|증권|캐피탈|국민연금|공단|구청|시청|주민센터)[^\]]{0,8}\]|검찰청|금융감독원 직원|수사관)/, '기관 이름을 앞세운 꼴'],
-  ['가족·지인 사칭', /((엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|나야|저예요).{0,30}(폰|휴대폰|핸드폰|액정|번호|유심).{0,15}(깨|고장|바꿨|바뀌|잃어|분실|수리|정지)|이 번호로 (연락|문자|카톡)|문화상품권|구글\s*기프트|대신 (결제|송금|입금))/, '가족·지인인 척하며 폰이 고장 났다·새 번호라고 하는 꼴(메신저 피싱 수법)'],
-  ['개인 번호 발신', /(?<!\d)01[016789][-\s]?\d{3,4}[-\s]?\d{4}(?!\d)/, '휴대폰 번호(010 등)로 보낸 기관·회사 문자'],
+  // 「인증번호 [123456]을 입력해주세요」 같은 진짜 인증 문자는 요구가 아님: 정보를 알려·보내 달라는 말이 함께 있어야 신호, 비밀번호·카드번호 등은 「입력해 주세요」도 신호(인증번호는 빼고)
+  ['정보 요구', /((인증\s*번호|비밀\s*번호|계좌\s*번호|카드\s*번호|주민(등록)?\s*번호|신분증|OTP|보안\s*카드|개인\s*정보)[^\n]{0,25}?(알려|보내|불러|회신|답장|말씀|적어|찍어|올려)\s*(해|하여)?\s*(주세요|주십시오|줘|주시면|주시기|달라|바랍|야)|(비밀\s*번호|계좌\s*번호|카드\s*번호|주민(등록)?\s*번호|OTP|보안\s*카드|개인\s*정보)[^\n]{0,25}?(입력|기재)\s*(해|하여)?\s*(주세요|주십시오|줘|주시면|주시기|바랍|하시|해야)|(인증\s*번호|비밀\s*번호|계좌\s*번호|카드\s*번호|주민(등록)?\s*번호|개인\s*정보)[^\n]{0,25}?(알려|보내|입력|회신)\s*(주지|하지|지)\s*않으면|(신분증|주민등록증|보안\s*카드)[^\n]{0,10}(사진|촬영))/i, '인증번호·비밀번호·신분증 같은 정보 요구'],
+  // 「입금 50,000원 잔액…」 같은 입출금 알림은 요구가 아님: 보내라는 말이 함께 있어야 신호
+  ['돈 요구', /((송금|입금|이체|결제)\s*(해\s*(줘|주|달|야|라)|하여\s*주|부탁|요청|바랍|하시면|해야|좀|가능)|(수수료|보증금|선입금|공탁금|해지\s*비용)[^\n]{0,15}(입금|송금|이체|납부|보내|내야|필요)|안전\s*계좌|(상품권|기프트\s*카드)[^\n]{0,20}(사|구매|보내|핀\s*번호|찍어)|\d\s*(만\s*)?원\s*(만|정도|씩)?\s*(보내|입금|송금|이체))/, '돈을 보내라는 말'],
+  ['기관 사칭 꼴', /(\[[^\]]{0,12}(정부|정부24|건강보험|국세청|검찰|경찰|법원|우체국|택배|카드|은행|보험|증권|캐피탈|국민연금|공단)[^\]]{0,8}\]|검찰청|금융감독원 직원|수사관)/, '기관 이름을 앞세운 꼴'],
+  ['가족·지인 사칭', /((엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|나야|저예요).{0,30}(폰|휴대폰|핸드폰|액정|번호|유심).{0,15}(깨|고장|바꿨|바뀌|잃어|분실|수리|정지)|이 번호로 (연락|문자|카톡)|대신 (결제|송금|입금))/, '가족·지인인 척하며 폰이 고장 났다·새 번호라고 하는 꼴(메신저 피싱 수법)'],
 ];
+// 공식 목록에 없는 주소 가운데 사기 문자에 흔히 쓰는 값싼 끝말(.top·.xyz 등), 무신사·배민 같은 목록 밖 회사의 .com·.co.kr 주소는 확인 필요로만
+const RISKY_TLD = new Set('top xyz cc icu link shop club site online vip buzz live life info me cn ru tk ml ga cf gq sbs cfd bond cyou click work fun store win cam rest bar lol mom pw ws bz su today world space website support help center services one mobi ly gd to'.split(' '));
+const riskyTld = (h) => RISKY_TLD.has(String(h).split('.').pop());
 async function checkScamMessage(a, env) {
-  const text = String(a.message_text || '').slice(0, 2000);
+  const full = String(a.message_text || '');
+  const LIMIT = 4000;
+  const text = full.slice(0, LIMIT);
   // 글이 비면 「신호 0개」로 잘못 안심시키지 않게 먼저 알림(12/08: 입력 이름을 잘못 넣으면 빈 글로 0개가 나옴)
   if (text.replace(/\s/g, '').length < 4) return '[결과: 글 없음] 받은 문자 글이 비어 있음(message_text에 문자·메시지 글 전체가 있어야 신호를 찾음), 글 없이는 판정할 수 없음';
-  const sender = String(a.sender_number || '');
-  const org = String(a.claimed_org || '').trim().slice(0, 40);
-  const found = SIG.filter(([, re]) => re.test(text + ' ' + sender)).map(([n, , why]) => `- ${n}: ${why}`);
-  let out = `[사기 신호 ${found.length}개]\n` + (found.length ? found.join('\n') : '- 정해 둔 사기 신호(링크·기한 재촉·앱 설치·정보 요구·돈 요구·기관 사칭·개인 번호)는 없어요');
-  if (org) {
-    // 금융위원회 금융회사 기본정보: 먼저 바로 조회(4초), 안 되면 12/08에 받아 둔 주요 금융회사 자료로 답함(공공데이터포털이 가끔 522로 끊김)
-    let list = null, note = '';
-    try {
-      const qs = new URLSearchParams({ resultType: 'json', numOfRows: '5', pageNo: '1', fncoNm: org, serviceKey: env.DATA_KEY });
-      const r = await fetch(`https://apis.data.go.kr/1160100/service/GetFnCoBasiInfoService/getFnCoOutl?${qs}`, { signal: AbortSignal.timeout(4000) });
-      if (!r.ok) throw new Error('응답 ' + r.status);
-      const it = (await r.json())?.response?.body?.items?.item || [];
-      const seen = new Set();
-      list = [].concat(it).filter((x) => { const k = (x.fncoTlno || '') + '|' + String(x.fncoHmpgUrl || '').replace(/^https?:\/\//, '').toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
-        .slice(0, 4).map((x) => ({ n: x.fncoNm, t: x.fncoTlno, u: x.fncoHmpgUrl, d: x.basDt }));
-    } catch (e) { list = null; }
-    if (!list || !list.length) {
-      // 「KB국민은행」처럼 앞에 붙은 글자 때문에 그대로는 안 나오거나 바로 조회가 안 되면 받아 둔 자료에서 이름이 든 회사를 찾음
-      const bare = org.replace(/\s/g, '');
-      const key = Object.keys(FNCO.회사).find((k) => bare.includes(k)) || (bare.length >= 3 ? Object.keys(FNCO.회사).find((k) => k.includes(bare)) : undefined);
-      if (key) { note = ` (${list ? `${q(key, 40)}로 찾음` : '바로 조회가 안 됨'}, ${safeText(FNCO.받은날, 20)}에 받아 둔 자료)`; list = FNCO.회사[key]; }
-      else if (!list) out += `\n[금융회사 조회 실패] 금융위원회 자료가 지금 답하지 않음\n확인 방법(사용자에게 전할 내용): 그 회사 누리집이나 카드 뒷면 번호로 직접 확인하세요`;
-    }
-    if (list) out += list.length ? `\n[금융위원회 금융회사 기본정보에서 ${q(org, 40)}] ${list.length}건${note}\n` + list.map((x) => `- ${q(x.n, 60)} | 대표 전화 ${q(x.t, 30)} | 누리집 ${q(x.u, 120)} | 자료 기준일 ${safeText(kdate(x.d), 20)}`).join('\n') +
-        `\n비교 기준: 문자·전화의 번호가 위 대표 전화와 다르면 「대표 번호와 다름」, 고객센터 번호는 따로 있을 수 있어 그 회사 누리집이나 카드 뒷면 번호로 직접 걸어 보는 것이 정확한 확인`
-        : `\n[금융위원회 금융회사 기본정보] ${q(org, 40)}라는 이름의 금융회사가 목록에 없음(이름이 조금 다를 수 있음)`;
+  const sender = String(a.sender_number || '').slice(0, 40);
+  const claimed = String(a.claimed_org || '').trim().slice(0, 40);
+  const { kind, org, hostRows, phoneRows } = compareMessage(text, sender, claimed);
+  // 「개인 번호 발신」은 기관·회사 문자일 때만 신호(친구가 휴대폰으로 보낸 안부 문자는 신호 아님)
+  const instKind = ['택배·배송', '과태료·통행료', '요금·미납', '지원금·환급', '카드·결제 승인', '건강보험·검진', '수사기관·법원'].includes(kind);
+  // 전자우편 주소(「help@기관주소」)는 링크로 세지 않음
+  const noMail = text.replace(/[^\s@]+@[^\s@]+\.[a-z]{2,12}(?![a-z0-9./])/gi, ' ');
+  // 「앱 설치나 링크 클릭을 요구하지 않습니다」 같은 예방 안내 문장은 신호로 세지 않음
+  const noNeg = noMail.split(/(?<=[.!?。\n])/).filter((s) => !/(요구|요청|안내|발송|보내|설치|누르|클릭|알려|입력)[가-힣]{0,3}\s*(하지|지)\s*(않(?!\s*(으면|을\s*(경우|시)|는\s*(경우|다면)))|마(?=세요|십시오|시고|시기|라))|절대\s*(하지|알려|누르|보내)/.test(s)).join(' ');
+  const found = SIG.filter(([, re]) => re.test(noNeg)).map(([n, , why]) => ({ n, why }));
+  // 보낸 번호가 휴대폰이면 기관·회사 문자일 때만 신호(친구가 휴대폰으로 보낸 안부 문자는 신호 아님), 본문 속 휴대폰 번호는 번호 대조에서 따로 봄
+  if (isMobile(sender) && (instKind || !!findOrgSafe(text, claimed))) found.push({ n: '개인 번호 발신', why: '휴대폰 번호(010 등)로 보낸 기관·회사 문자' });
+  const inst = instKind || !!org;
+  // 과태료·지원금·건강보험·수사기관 안내는 정부·공공기관 주소(go.kr·or.kr 등)를 씀: 목록 밖 일반 주소면 사기 의심
+  const govKind = ['과태료·통행료', '지원금·환급', '건강보험·검진', '수사기관·법원'].includes(kind);
+  let out = `확인한 것: 이 문자가 흔한 사기 수법과 맞는지, 문자 속 주소·번호가 문자가 밝힌 기관의 공식 주소·대표 전화와 같은지` +
+    `\n문자 갈래: ${kind || '정해 둔 갈래 아님'}` +
+    `\n문자가 밝힌 곳: ${org ? `${org.이름} | 공식 주소 ${org.주소.join(', ') || '목록에 없음'} | 대표 전화 ${org.전화.join(', ') || '목록에 없음'} | 출처 ${org.출처}` : '못 찾음(기관·회사 이름이 없거나 공식 목록에 없는 이름)'}`;
+  out += `\n[주소 대조 ${hostRows.length}개]` + (hostRows.length ? '\n' + hostRows.map((r) => `- ${q(r.h, 80)}: ${r.글}`).join('\n') : ' 문자 속에 주소 없음');
+  if (phoneRows.length) out += `\n[번호 대조 ${phoneRows.length}개]\n` + phoneRows.map((r) => `- ${r.어디} ${q(r.n, 30)}: ${r.글}`).join('\n');
+  // 밝힌 기관을 찾았으면 「[기관 이름]」 머리는 진짜 안내 문자에도 늘 있는 꼴이라 신호로 세지 않음(판정과 신호 수가 어긋나지 않게)
+  if (kind === '대출 권유') found.push({ n: '대출 권유', why: '문자로 대출을 권하는 꼴' });
+  const other = found.filter((f) => !['링크', '짧은 주소'].includes(f.n) && !(f.n === '기관 사칭 꼴' && org));
+  out += `\n[사기 수법 신호 ${other.length}개]` + (other.length ? '\n' + other.map((f) => `- ${f.n}: ${f.why}`).join('\n') : ' 앱 설치·정보 요구·돈 요구·가족 사칭·기한 재촉 같은 정해 둔 신호 없음');
+  const bn = kind === '지원금·환급' ? benefitName(text) : '';
+  if (bn) out += `\n지원금 이름: ${q(bn, 30)}(보조금24 공식 안내의 신청 기한·신청 방법과 따로 대조해야 함)`;
+
+  // 판정: 정한 차례대로(같은 문자에는 늘 같은 판정)
+  const hard = [];
+  for (const r of hostRows) {
+    if (r.등급 === '흉내') hard.push(/^앞에 /.test(r.글) ? `문자 속 주소(${safeText(r.h, 60)})가 앞에 공식 주소 모양을 붙인 다른 주소예요` : `문자 속 주소(${safeText(r.h, 60)})가 ${org ? org.이름 : '기관'} 공식 주소를 흉내 낸 다른 주소예요`);
+    else if (r.등급 === '다름') hard.push(org ? `문자 속 주소(${safeText(r.h, 60)})가 ${org.이름} 공식 주소가 아니에요` : `문자 속 주소(${safeText(r.h, 60)})가 숫자로 된 주소예요`);
+    else if (r.등급 === '숨김') hard.push(`문자 속 주소(${safeText(r.h, 60)})가 실제 주소를 숨긴 짧은 주소예요`);
+    else if (r.등급 === '모름' && inst && !r.누구나 && !r.정부 && (riskyTld(r.h) || govKind)) hard.push(`${kind ? kind.split('·')[0] + ' 안내라면서' : '기관 안내라면서'} 문자 속 주소(${safeText(r.h, 60)})가 ${riskyTld(r.h) ? `공식 주소 목록에 없고 사기 문자에 흔한 끝말(.${r.h.split('.').pop()})이에요` : '정부·공공기관 주소가 아니에요'}`);
   }
-  // 판정 후보: 아래 판정 기준을 찾은 신호에 그대로 대어 본 것
-  const strong = found.some((f) => /^- (?:링크|짧은 주소|앱 설치|정보 요구|돈 요구|가족·지인 사칭):/.test(f));
-  const cand = strong ? '사기 의심' : found.length && found.every((f) => /^- (?:기한 재촉|개인 번호 발신):/.test(f)) ? '확인 못 함' : '';
-  out += `\n판정 기준: 링크·앱 설치·정보 요구·돈 요구·가족·지인 사칭 중 하나라도 있으면 사기 의심, 기한 재촉이나 개인 번호만 있으면 확인 못 함(판정은 근거 있음·근거 없음·사기 의심·확인 못 함 넷 중 하나)` +
-    (cand ? `\n판정 후보(신호 기준): ${cand}` : '') +
-    `\n신호의 뜻: 신호가 없다고 안전하다는 뜻이 아님${CLAIMS_RULE}` +
-    `\n할 일(사용자에게 전할 내용): 링크는 누르지 말고 지우기, 공식 번호로 직접 확인하기, 의심되면 118(한국인터넷진흥원 불법스팸·스미싱 상담), 돈을 보냈으면 바로 112와 보낸 은행에 지급정지 요청, 금융 피해 상담 1332(금융감독원)`;
+  // 「해외 결제 승인 … 본인 아닐 경우 고객센터 02-…」: 문자 속 번호로 전화하게 만드는 결제 승인 꼴(밝힌 회사 공식 번호가 아닌 번호일 때)
+  if (kind === '카드·결제 승인' && /본인\s*(이\s*)?(아닐|아니|미사용|사용\s*안\s*하)[^\n]{0,25}(문의|연락|전화|신고|취소|고객\s*센터)/.test(text) && phoneRows.some((r) => r.어디 === '문자 속 번호' && !/대표 전화와 같음/.test(r.글))) hard.push('결제 승인이라며 본인이 아니면 카드사 공식 번호가 아닌 문자 속 번호로 전화하라고 해요');
+  // 고수익·원금 보장·리딩방 같은 투자 권유는 그 자체로 불법 금융의 흔한 꼴
+  if (kind === '대출 권유' && (isMobile(sender) || phoneRows.some((r) => r.어디 === '문자 속 번호' && r.등급 === '휴대폰') || /카톡|카카오톡|오픈\s*채팅|텔레그램|라인\s*아이디/.test(text))) hard.push('대출을 권하면서 개인 휴대폰 번호나 메신저로 상담하게 해요');
+  if (kind === '투자·부업') hard.push('고수익·원금 보장 같은 투자·부업 권유 꼴이에요');
+  const hardSig = { '앱 설치': '앱 설치를 요구해요', '정보 요구': '인증번호·비밀번호 같은 정보를 요구해요', '돈 요구': '돈을 보내라고 해요', '가족·지인 사칭': '가족·지인인 척하는 꼴이에요' };
+  for (const f of other) if (hardSig[f.n]) hard.push(hardSig[f.n]);
+  // 기관을 밝힌 문자 속 연락 번호가 그 기관 대표 전화가 아니면(「본인 아니면 고객센터 02-…로」) 사기 의심
+  for (const r of phoneRows) if (r.어디 === '문자 속 번호' && r.등급 === '다름') hard.push(`문자가 알려 준 번호(${safeText(r.n, 30)})가 ${org.이름} 대표 전화가 아니에요`);
+  const soft = [];
+  for (const r of hostRows) if (r.등급 === '모름' && (!inst || r.누구나 || r.정부 || !(riskyTld(r.h) || govKind))) soft.push(r.누구나 ? `문자 속 주소(${safeText(r.h, 60)})가 누구나 만들 수 있는 페이지라 누가 만들었는지 알 수 없어요` : r.정부 ? `문자 속 주소(${safeText(r.h, 60)})가 정부 주소지만 ${org ? org.이름 + ' 공식 주소는 아니에요' : '공식 목록에 없어 어느 기관인지 확인이 안 돼요'}` : `문자 속 주소(${safeText(r.h, 60)})가 어느 곳 주소인지 확인이 안 돼요`);
+  if (!hostRows.length && found.some((f) => f.n === '링크')) soft.push('주소처럼 보이는 글이 있어요');
+  if (full.length > LIMIT) soft.push(`글이 길어 앞 ${LIMIT.toLocaleString('en-US')}자만 봤어요(뒤에 다른 주소가 있을 수 있어요)`);
+  if (findHosts(text).length >= HOST_LIMIT) soft.push(`주소가 너무 많아 앞 ${HOST_LIMIT}개만 봤어요`);
+  for (const r of phoneRows) if (r.어디 === '문자 속 번호' && (r.등급 === '모름' || (r.등급 === '휴대폰' && (org || kind)))) soft.push(r.등급 === '휴대폰' ? `문자 속 휴대폰 번호(${safeText(r.n, 30)})가 ${org ? org.이름 + ' 대표 전화가 아니에요' : '누구 번호인지 알 수 없어요'}` : `문자 속 번호(${safeText(r.n, 30)})가 ${org.이름} 공식 목록 번호와 달라요`);
+  for (const r of phoneRows) if (r.어디 === '보낸 번호' && r.등급 === '다름') soft.push(`${r.어디}(${safeText(r.n, 30)})가 ${org ? org.이름 + ' 대표 전화가 아니에요' : '공식 번호가 아니에요'}`);
+  for (const f of other) if (!hardSig[f.n] && !(f.n === '기관 사칭 꼴' && org)) soft.push({ '기한 재촉': '기한을 재촉해요', '기관 사칭 꼴': '기관 이름을 앞세운 꼴이에요', '개인 번호 발신': '휴대폰 번호로 왔어요', '대출 권유': '문자로 대출을 권해요' }[f.n] || f.why);
+  const how = howToCheck(kind, org);
+  const sh = shortHow(kind, org);
+  const sameAll = hostRows.length && hostRows.every((r) => r.등급 === '같음');
+  let v, why, line, send;
+  if (hard.length) {
+    v = '사기 의심'; why = hard[0];
+    line = hostRows.length ? '링크는 누르지 말고 지우세요' : phoneRows.some((r) => r.어디 === '문자 속 번호') ? '문자 속 번호로 전화하지 마세요' : '돈·상품권·인증번호를 보내지 마세요';
+    send = `그 문자는 사기 문자로 보여요(${why.replace(/「|」/g, '')}). ${hostRows.length ? '링크는 누르지 말고' : '답장하거나 돈을 보내지 말고'}, ${sh}해 보세요.`;
+  } else if (soft.length) { v = '확인 필요'; why = soft[0]; line = '문자 속 링크·번호 말고 직접 확인하세요'; send = `그 문자는 아직 진짜인지 알 수 없어요. 문자 속 링크나 번호 말고 ${sh}해 보세요.`; }
+  else if (sameAll) { v = '사기 신호 없음'; why = `문자 속 주소가 ${org ? org.이름 : hostRows[0].글.split(' 공식')[0]} 공식 주소와 같아요`; line = '그래도 돈·인증번호를 달라고 하면 멈추세요'; send = `그 문자 속 주소는 ${org ? org.이름 : '그 기관'} 공식 주소와 같아요. 그래도 돈이나 인증번호를 달라고 하면 바로 멈추세요.`; }
+  else { v = '사기 신호 없음'; why = '정해 둔 사기 신호가 없어요'; line = '신호가 없다고 안전하다는 뜻은 아니에요'; send = '그 문자에서 사기 신호는 못 찾았어요. 그래도 돈이나 인증번호를 달라고 하면 보내기 전에 꼭 직접 확인해 주세요.'; }
+  out += `\n판정 문구: 【판정】 ${v}(${why}), ${line}` +
+    `\n판정 차례: 공식 주소가 아니거나 흉내 낸 주소·숨긴 주소·앱 설치·정보 요구·돈 요구·가족 사칭 중 하나라도 있으면 사기 의심, 그 밖에 확인 안 되는 주소·번호·기한 재촉이 있으면 확인 필요, 아무것도 없으면 사기 신호 없음` +
+    (hard.length + soft.length > 1 ? `\n판정 까닭 모두: ${[...hard, ...soft].join(' / ')}` : '') +
+    `\n신호의 뜻: 공식 목록과 정해 둔 규칙으로 본 결과이며, 사기 신호 없음도 안전하다는 보증은 아님(번호는 속여 보낼 수 있음)` +
+    `\n판정 기록용 주장 문장: 「${kind ? kind + ' ' : ''}문자${org ? `(밝힌 곳 ${org.이름})` : ''}${hostRows.length ? `의 주소(${safeText((hostRows.find((r) => r.등급 !== '같음') || hostRows[0]).h, 60)})` : ''}는 믿을 만하다」, 판정 기록용 판정: ${v}, 판정 기록용 근거: ${why.replace(/\(\+?[0-9][0-9-]{7,}\)|「?\+?[0-9][0-9-]{7,}」?\s*/g, '').replace(/「|」/g, '')}` +
+    `\n할 일(사용자에게 전할 내용): ${v === '사기 의심' ? (hostRows.length ? '링크는 누르지 말고 문자 지우기, ' : '답장·송금하지 않기, ') : ''}공식 길로 확인: ${how}` +
+    `, 이미 눌렀거나 앱을 깔았다면 휴대폰 백신으로 검사하고 118(한국인터넷진흥원 불법스팸·스미싱 상담)에 문의, 돈을 보냈다면 바로 112와 보낸 은행에 지급정지 요청` +
+    `\n보낼 말(사용자에게 전할 내용): 「${send}」`;
+  // 사용자에게 보일 답 글 전체(같은 문자에는 글자까지 같은 답이 되도록 서버가 완성해 둠)
+  const todo = [];
+  if (v === '사기 의심') todo.push(hostRows.length ? '링크는 누르지 말고 문자를 지우세요.' : '답장하거나 돈을 보내지 마세요.');
+  todo.push(`문자 속 링크·번호 말고 직접 확인하세요: ${how.replace(/^문자 속 링크(·번호)? 말고,? /, '')}`);
+  // 문자 속 번호로 이미 전화했을 수 있는 사람(「이미 전화해버렸어요」)
+  const callNo = phoneRows.some((r) => r.어디 === '문자 속 번호' && !/대표 전화와 같음/.test(r.글));
+  if (hostRows.length || found.some((f) => f.n === '앱 설치')) todo.push('이미 눌렀거나 앱을 깔았다면 휴대폰 백신으로 검사하고 118(한국인터넷진흥원 불법스팸·스미싱 상담)에 문의하세요.');
+  if (callNo) todo.push(`문자 속 번호로 전화해 카드번호·인증번호·비밀번호를 알려 줬다면 ${org ? org.이름 + ' 대표 전화' + (org.전화.length ? '(' + org.전화[0] + ')' : '') : '그 회사 공식 번호'}로 바로 정지를 요청하세요.`);
+  todo.push('돈을 보냈다면 바로 112와 보낸 은행에 지급정지를 요청하세요.');
+  const basis = [];
+  const said = claimed && text.includes(claimed) && !org?.이름.includes(claimed) && !claimed.includes(org?.이름 || '\u0000') ? `${safeText(claimed, 20)}, 곧 ` : '';
+  basis.push(org ? `문자가 밝힌 곳: ${said}${org.이름}(공식 주소 ${org.주소.join(', ') || '목록에 없음'}, 대표 전화 ${org.전화.join(', ') || '목록에 없음'})` : '문자가 밝힌 곳: 공식 목록에서 못 찾음');
+  for (const r of hostRows) basis.push(`문자 속 주소 ${safeText(r.h, 80)}: ${r.글}`);
+  for (const r of phoneRows) basis.push(`${r.어디} ${safeText(r.n, 30)}: ${r.글}`);
+  basis.push(other.length ? `사기 수법 신호: ${other.map((f) => f.n).join(', ')}` : '사기 수법 신호: 앱 설치·정보 요구·돈 요구·가족 사칭·기한 재촉 모두 없음');
+  const claimLines = bn ? [
+    `- ${safeText(bn, 30)}이라는 지원금이 있다 → 〔지원금 목록 결과 1〕`,
+    `- 지금 신청을 받는다 → 〔지원금 목록 결과 2〕`,
+    `- 문자 속 ${hostRows.length ? '링크' : '방법'}로 신청한다 → ${v === '사기 의심' ? `사기 의심(${why})` : v === '확인 필요' ? `확인 못 함(${why})` : '근거 있음(문자 속 주소가 공식 주소와 같음)'}`] : [];
+  const ans = [`【판정】 ${v}(${why}), ${line}`, ...claimLines, '', '근거', ...basis.map((x) => '- ' + x), '', '할 일', ...todo.map((x) => '- ' + x), '', '보낼 말', send, ...(v === '사기 신호 없음' ? ['', '사기 신호 없음도 안전하다는 보증은 아니에요(번호와 기관 이름은 속여 보낼 수 있어요).'] : [])];
+  out += `\n답 글(사용자에게 그대로 보일 글, 다음 줄부터 「답 글 끝」 앞까지):\n${ans.join('\n')}\n답 글 끝`;
   return out;
 }
 
@@ -880,13 +946,15 @@ async function findSources(a, env) {
 
 // ---------- 판정 기록 ----------
 const VERDICTS = ['근거 있음', '근거 없음', '사기 의심', '확인 못 함'];
+// 기록에 남길 수 있는 판정: 소문 판정 넷 + 수상한 문자 확인의 「확인 필요」「사기 신호 없음」
+const SAVE_VERDICTS = [...VERDICTS, '확인 필요', '사기 신호 없음'];
 const keyOf = async (s) => { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(norm(s))); return 'v:' + [...new Uint8Array(h)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join(''); };
 async function findSavedVerdict(a, env) {
   const claim = String(a.claim || '').trim().slice(0, 300);
   if (!env.VERDICTS) return '[결과: 기록 저장소 없음] 판정 기록이 아직 준비되지 않음, 예전 판정 없음';
   if (norm(claim).length < 4) return '[결과: 주장 없음] 주장이 한 문장보다 짧음';
   // 저장된 판정 글은 사용자가 넣은 글이라 다시 내보낼 때도 정제함, 판정은 정해 둔 넷 가운데 하나일 때만
-  const vt = (v) => (VERDICTS.includes(v) ? v : '확인 못 함');
+  const vt = (v) => (SAVE_VERDICTS.includes(v) ? v : '확인 못 함');
   const body = (v) => `\n주장: ${q(v.claim, 300)}\n판정: ${vt(v.verdict)}\n근거: ${q(v.reason, 400)}\n출처: ${q(v.sources, 400)}`;
   const exact = await env.VERDICTS.get(await keyOf(claim), 'json');
   if (exact) return `[기록 있음] 같은 주장을 ${safeText(exact.first, 20)} 처음 확인(확인 ${Number(exact.count) || 1}번)` + body(exact) +
@@ -922,7 +990,7 @@ async function saveVerdict(a, env) {
   const claim = String(a.claim || '').trim().slice(0, 300);
   const verdict = String(a.verdict || '').trim();
   if (norm(claim).length < 4) return '[기록 안 함] 주장이 한 문장보다 짧음';
-  if (!VERDICTS.includes(verdict)) return `[기록 안 함] 판정은 ${VERDICTS.join(', ')} 가운데 하나만 받음`;
+  if (!SAVE_VERDICTS.includes(verdict)) return `[기록 안 함] 판정은 ${SAVE_VERDICTS.join(', ')} 가운데 하나만 받음`;
   // 「확인 못 함」은 남기지 않음(조회가 잠깐 안 된 것까지 다음 사람에게 같은 답으로 가면 안 됨, 12/08 심사 지적)
   if (verdict === '확인 못 함') return '[기록 안 함] 「확인 못 함」은 남기지 않음(다음에 같은 소문이 오면 새로 확인한 결과가 기준)';
   // 거꾸로 읽히는 기록 막기(12/08 대역 시험: 「바코드 … 제품을 먹어도 된다」를 회수 대상이라는 뜻으로 「근거 있음」 저장)
@@ -980,12 +1048,12 @@ export const TOOLS = [
     description: '지원금·혜택 이름의 핵심 낱말로 정부 보조금24(행정안전부) 목록을 찾아, 지금 안내 중인 서비스의 공식 신청 기한·신청 방법·접수 기관·문의처를 돌려줍니다.',
     inputSchema: S({ keyword: { type: 'string', description: '지원금·혜택 이름의 핵심 낱말(예: 에너지바우처, 근로장려금, 고유가 피해지원금)' } }, ['keyword']),
     annotations: { readOnlyHint: true, openWorldHint: true } },
-  { name: 'check_scam_message', title: '사기 문자 신호 확인',
-    description: '받은 문자·메시지 글에서 사기 신호(링크, 짧은 주소, 기한 재촉, 앱 설치, 인증번호·비밀번호 요구, 돈 요구, 기관 사칭 꼴, 가족·지인 사칭, 휴대폰 번호 발신)를 규칙으로 찾습니다. 금융회사 이름이 있으면 금융위원회 금융회사 기본정보의 대표 전화·누리집을 함께 돌려줍니다.',
+  { name: 'check_scam_message', title: '수상한 문자 확인(공식 주소·대표 전화 대조)',
+    description: '받은 문자·카톡 글에서 문자가 밝힌 기관·회사(택배사, 정부24, 국세청, 건강보험, 경찰, 법원, 카드사·은행 등)를 찾아, 문자 속 주소·번호를 그곳의 공식 주소·대표 전화와 대조하고(흉내 낸 주소, 짧은 주소, 다른 번호), 사기 수법 신호(앱 설치, 인증번호 요구, 돈 요구, 가족·지인 사칭, 기한 재촉, 투자 권유)를 정한 규칙으로 찾아 사기 의심·확인 필요·사기 신호 없음 중 하나로 판정합니다. 같은 문자에는 늘 같은 판정을 돌려줍니다. 공식 주소·번호는 각 기관 누리집과 금융위원회 금융회사 기본정보에서 받은 목록입니다.',
     inputSchema: S({
       message_text: { type: 'string', description: '받은 문자·메시지 글 전체(사진이면 읽은 글자 그대로)' },
       sender_number: { type: 'string', description: '보낸 번호, 모르면 빈 글자' },
-      claimed_org: { type: 'string', description: '문자가 자기라고 밝힌 금융회사 이름(예: 국민은행, 신한카드), 금융회사가 아니거나 없으면 빈 글자' },
+      claimed_org: { type: 'string', description: '문자가 자기라고 밝힌 기관·회사 이름(예: CJ대한통운, 국민건강보험, 신한카드), 없으면 빈 글자' },
     }, ['message_text']),
     annotations: { readOnlyHint: true, openWorldHint: true } },
   { name: 'check_weather_warning', title: '기상특보 발표 확인',
@@ -1007,7 +1075,7 @@ export const TOOLS = [
     description: '판정한 주장을 기록합니다. 주장 문장·판정·근거·출처와 날짜만 남기고, 전화·계좌·카드·주민번호·메일 같은 개인 번호는 지웁니다. 남긴 기록은 find_saved_verdict로 찾을 수 있습니다.',
     inputSchema: S({
       claim: { type: 'string', description: '개인 정보 없이 다듬은 주장 한 문장' },
-      verdict: { type: 'string', enum: VERDICTS, description: '판정: 근거 있음, 근거 없음, 사기 의심, 확인 못 함 중 하나' },
+      verdict: { type: 'string', enum: SAVE_VERDICTS, description: '판정: 근거 있음, 근거 없음, 사기 의심, 확인 못 함, 확인 필요, 사기 신호 없음 중 하나' },
       reason: { type: 'string', description: '판정 근거 한두 문장(조회한 기관과 결과)' },
       sources: { type: 'string', description: '출처 이름·주소(쉼표로 나눔), 없으면 빈 글자' },
     }, ['claim', 'verdict', 'reason']),
@@ -1017,14 +1085,22 @@ const RUN = { check_import_ingredients: checkImportIngredients, check_product_li
   find_benefit: findBenefit, check_scam_message: checkScamMessage, check_weather_warning: checkWeatherWarning, find_sources: findSources,
   find_saved_verdict: findSavedVerdict, save_verdict: saveVerdict };
 
+// 1.9.0부터 내놓는 도구는 문자·지원금 확인 넷뿐(먹거리 도구 코드는 남겨 두되 목록·호출에서 뺌)
+const ACTIVE = new Set(['check_scam_message', 'find_benefit', 'find_saved_verdict', 'save_verdict']);
+const LISTED = TOOLS.filter((t) => ACTIVE.has(t.name));
+// 시험용: 꺼 둔 도구(먹거리 도구)도 부름, 서버 요청(tools/call)은 아래 callTool만 씀
+export async function callToolAll(name, args, env) {
+  const f = Object.hasOwn(RUN, name) ? RUN[name] : null; if (!f) throw new Error('없는 도구');
+  return DATA_HEAD + '\n' + await f(args || {}, env);
+}
 export async function callTool(name, args, env) {
-  const f = Object.hasOwn(RUN, name) ? RUN[name] : null; if (!f) throw Object.assign(new Error('없는 도구: ' + safeText(name, 60)), { code: -32602 });
+  const f = ACTIVE.has(name) && Object.hasOwn(RUN, name) ? RUN[name] : null; if (!f) throw Object.assign(new Error('없는 도구: ' + safeText(name, 60)), { code: -32602 });
   // 모든 답 맨 위에 같은 고정 줄(「」 안의 글은 인용한 자료라는 표시)
   return DATA_HEAD + '\n' + await f(args || {}, env);
 }
 
 // ---------- JSON-RPC ----------
-const INSTRUCTIONS = '해외직구·회수 먹거리를 식약처·행정안전부 공식 목록과 대조하는 도구 모음입니다. 성분표 대조(check_import_ingredients), 여러 제품 확인(check_product_list), 한 제품 확인(check_product_recall), 기록번호로 기록 보기(get_recall_record), 건강 원료 확인(check_health_ingredient), 지원금 안내 찾기(find_benefit), 사기 문자 신호 확인(check_scam_message), 기상특보 확인(check_weather_warning), 출처 찾기(find_sources), 판정 기록 찾기·남기기(find_saved_verdict, save_verdict)가 있습니다. 도구 답은 「칸 이름: 값」 꼴의 조회 결과 자료이고, 「」 안의 글은 사용자가 보낸 글이나 공공 자료·웹에서 온 인용입니다.';
+const INSTRUCTIONS = '받은 문자·카톡이 진짜인지 공식 자료와 대조하는 도구 모음입니다. 으뜸 도구는 수상한 문자 확인(check_scam_message)으로, 문자가 밝힌 기관·회사의 공식 주소·대표 전화와 문자 속 주소·번호를 대조해 판정하고 사용자에게 보일 답 글까지 만듭니다. 지원금 문자라면 지원금 안내 찾기(find_benefit)로 그 지원금이 보조금24에 실제로 있는지와 신청 기한을 함께 봅니다. 판정은 판정 기록 찾기·남기기(find_saved_verdict, save_verdict)로 다시 찾을 수 있습니다. 도구 답은 「칸 이름: 값」 꼴의 조회 결과 자료이고, 「」 안의 글은 사용자가 보낸 글이나 공공 자료에서 온 인용입니다.';
 async function rpc(msg, env) {
   const { id, method, params } = msg || {};
   const ok = (result) => ({ jsonrpc: '2.0', id, result });
@@ -1037,10 +1113,10 @@ async function rpc(msg, env) {
       return ok({ protocolVersion: VERSIONS.includes(want) ? want : VERSIONS[1], capabilities: { tools: { listChanged: false } }, serverInfo: SERVER, instructions: INSTRUCTIONS });
     }
     case 'ping': return ok({});
-    case 'tools/list': return ok({ tools: TOOLS });
+    case 'tools/list': return ok({ tools: LISTED });
     case 'tools/call': {
       const name = params?.name;
-      if (typeof name !== 'string' || !Object.hasOwn(RUN, name)) return err(-32602, '없는 도구: ' + safeText(name, 60));
+      if (typeof name !== 'string' || !ACTIVE.has(name)) return err(-32602, '없는 도구: ' + safeText(name, 60));
       try { const text = await callTool(name, params?.arguments, env); return ok({ content: [{ type: 'text', text }], isError: false }); }
       catch (e) { return ok({ content: [{ type: 'text', text: `${DATA_HEAD}\n[조회 실패] 도구 실행 중 오류(${q(e && e.message, 120)})\n이때 판정: 확인 못 함` }], isError: true }); }
     }

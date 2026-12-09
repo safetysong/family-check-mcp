@@ -1,15 +1,13 @@
 # family-check-mcp
 
-해외직구·회수 먹거리를 공공 자료 원문으로 검사하는 MCP 서버(Streamable HTTP, 주소 `/mcp`).
-사기 전에는 성분표를, 산 뒤에는 주문 내역을 식약처 기록과 글자로 대조합니다(판정은 모델이 아니라 코드가 하므로 같은 입력이면 같은 답).
+수상한 문자·카톡을 공식 주소·대표 전화와 대조하는 MCP 서버(Streamable HTTP, 주소 `/mcp`).
+문자가 밝힌 기관·회사의 공식 누리집 주소와 대표 전화를 문자 속 주소·번호와 글자로 대조합니다(판정은 모델이 아니라 코드가 하므로 같은 문자에는 같은 답).
 
-## 도구 11개
-- check_import_ingredients: 성분표 글을 식약처 해외직구 위해식품(국내 반입 차단) 기록 5,339건의 「차단 사유 성분」과 대조, 걸린 성분마다 같은 사유로 막힌 기록 수와 기록번호
-- check_product_list: 제품 여러 개(주문 내역·장바구니, 30개까지)를 한 번에 확인해 「회수·차단 대상 · 확인 필요 · 기록 없음」으로 나눔, 대상은 이름과 만든 곳(또는 바코드)이 함께 맞을 때만
-- check_product_recall, get_recall_record: 제품 하나를 식약처 회수·판매중지, 행정안전부 지난 회수 기록, 해외직구 위해식품 목록에서 확인
-- check_health_ingredient: 건강기능식품 원료의 인정 기능과 섭취 주의
-- find_benefit, check_scam_message, check_weather_warning, find_sources: 먹거리와 함께 도는 소문(지원금·사기 문자·특보·출처) 확인
-- find_saved_verdict, save_verdict: 판정 기록(개인 정보는 가려서 저장, 성분표와 주문 내역은 저장하지 않음)
+## 도구 4개(1.9.0)
+- check_scam_message: 문자·카톡 글을 흔한 사기 수법 신호와 공식 주소·대표 전화 목록(`data/official.json`, 금융회사는 `data/fnco.json`)에 대조해 「사기 의심 · 확인 필요 · 사기 신호 없음」과 까닭, 할 일을 돌려줌
+- find_benefit: 문자가 말한 지원금·혜택이 정부 보조금24에 실제로 있는지, 신청 기한·방법·문의처
+- find_saved_verdict, save_verdict: 판정 기록(전화·계좌 같은 개인 번호는 가려서 저장)
+- 앞 판(1.8.0까지)의 먹거리 도구 코드는 남아 있지만 도구 목록과 호출에서 뺐음
 
 ## 띄우기
 - `docker build -t family-check-mcp . && docker run -p 8000:8000 family-check-mcp`
