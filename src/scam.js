@@ -123,6 +123,8 @@ export function findOrg(text, claimed) {
   // 「새 계좌(농협 351-0000-…)」처럼 계좌 번호 바로 앞의 은행 이름은 돈 받는 곳일 뿐 문자를 보낸 곳이 아님(관리사무소·가게 문자를 그 은행 문자로 보지 않음), 긴 이름부터 지워 「카카오뱅크 3333-…」 안의 「카카오」도 남기지 않음
   let t2 = t;
   for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=(은행)?[:：]?(?!0\\d{1,2}-\\d{3,4}-\\d{4}(?![\\d-]))(\\d{2,6}-\\d{2,6}-\\d|\\d{10,}))', 'g'), '#'); }
+  // 「검찰 사칭 전화가 접수되었습니다」처럼 사칭을 조심하라며 이름만 든 기관은 문자를 보낸 곳이 아님(관리사무소·은행의 주의 안내를 그 기관 문자로 보지 않음)
+  for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(을|를|이라며|이라고|으로|로)?(사칭|을사칭|를사칭)', 'g'), '#'); }
   const hit = pool.find(([w]) => norm(w).length >= 2 && t2.includes(norm(w)));
   return hit ? hit[1] : null;
 }

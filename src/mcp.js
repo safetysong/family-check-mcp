@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.5' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.6' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -840,7 +840,9 @@ async function checkScamMessage(a, env) {
   // 전자우편 주소(「help@기관주소」)는 링크로 세지 않음
   const noMail = text.replace(/[^\s@]+@[^\s@]+\.[a-z]{2,12}(?![a-z0-9./])/gi, ' ');
   // 「앱 설치나 링크 클릭을 요구하지 않습니다」 같은 예방 안내 문장은 신호로 세지 않음
-  const noNeg = noMail.split(/(?<=[.!?。\n])/).filter((s) => !/(요구|요청|안내|발송|보내|설치|누르|클릭|알려|입력)[가-힣]{0,3}\s*(하지|지)\s*(않(?!\s*(으면|을\s*(경우|시)|는\s*(경우|다면)))|마(?=세요|십시오|시고|시기|라))|절대\s*(하지|알려|누르|보내)|\b[Nn]o\s+(payment|fee|action)\b[^\n]{0,20}\b(required|needed)\b|\b[Nn]ever\s+(ask|request)|(입력|납부|등록|설치|송금|입금|이체|회신|신청)[가-힣\s]{0,10}(필요\s*(가|는)?\s*없|필요\s*하지\s*않|안\s*하셔도|하지\s*않으셔도)/.test(s) && !/(요구|요청|권유|유도)\s*하는\s*(연락|전화|문자|메시지|경우)[^\n]{0,15}(모두|전부|100\s*%)?\s*(사기|피싱|스미싱)/.test(s)).join('');
+  const noNeg = noMail.split(/(?<=[.!?。\n])/).filter((s) => !/(요구|요청|안내|발송|보내|설치|누르|클릭|알려|입력)[가-힣]{0,3}\s*(하지|지)\s*(않(?!\s*(으면|을\s*(경우|시)|는\s*(경우|다면)))|마(?=세요|십시오|시고|시기|라))|절대\s*(하지|알려|누르|보내)|\b[Nn]o\s+(payment|fee|action)\b[^\n]{0,20}\b(required|needed)\b|\b[Nn]ever\s+(ask|request)|(입력|납부|등록|설치|송금|입금|이체|회신|신청)[가-힣\s]{0,10}(필요\s*(가|는)?\s*없|필요\s*하지\s*않|안\s*하셔도|하지\s*않으셔도)/.test(s) && !/(요구|요청|권유|유도)\s*하는\s*(연락|전화|문자|메시지|경우)[^\n]{0,15}(모두|전부|100\s*%)?\s*(사기|피싱|스미싱)/.test(s)).join('')
+    // 「전화로 계좌이체나 앱 설치를 요구하면 모두 사기이니 끊고 112에 신고」처럼 이런 요구는 사기라고 알려 주는 주의 안내 문장도 요구로 세지 않음(12/09 X39, 모델 읽기가 흔들려도 같은 판정이 되게)
+    .split(/(?<=[.!?。\n])/).filter((s) => !/(요구|요청|권유|유도|보내라고|설치하라고|입력하라고)\s*(하면|하거나|한다면|하는\s*(연락|전화|문자|메시지|경우)\s*(은|는|라면)?)[^\n.]{0,20}?(모두|전부|무조건|100\s*%)?\s*(사기|피싱|스미싱|보이스\s*피싱)\s*(이|입니|예요|이에요|이니|이므로|이니까|로|이라|니|임)/.test(s)).join('');
   // 「잔액이 부족하면 출금되지 않으니 전날까지 입금해 주세요」처럼 내 결제 계좌에 잔액을 채워 두라는 문장은 남에게 돈을 보내라는 말이 아님(그 문장에 남의 계좌가 없을 때만)
   const noOwn = noNeg.split(/(?<=[.!?。\n])/).filter((s) => !(/(잔액|출금\s*(되|예정|일|이)|자동\s*이체|결제\s*계좌)/.test(s) && !/(\d{2,6}-\d{2,6}-\d{2,7}|예금주|계좌\s*(로|번호|:)|아래\s*계좌|보내)/.test(s))).join('');
   const found = SIG.filter(([n, re]) => re.test(n === '돈 요구' ? noOwn : noNeg)).map(([n, , why]) => ({ n, why }));
@@ -920,6 +922,7 @@ async function checkScamMessage(a, env) {
   const rv = READER_VIEWS.includes(a.reader_view) ? a.reader_view : '';
   const asks = [...new Set((Array.isArray(a.reader_asks) ? a.reader_asks : []).map(String).filter((x) => READER_ASKS.includes(x) && x !== '없음'))];
   let readNote = '';
+  let dropped = false;
   // 계좌 바꿔치기가 있으면 그것을 맨 앞 까닭으로(사용자가 가장 알아보기 쉬운 수법, 판정은 그대로)
   { const i = hard.indexOf('돈 받는 계좌가 바뀌었다며 새 계좌로 보내라고 해요'); if (i > 0) hard.unshift(...hard.splice(i, 1)); }
   const soft = [];
@@ -930,6 +933,8 @@ async function checkScamMessage(a, env) {
       soft.push(`${hard[0]}, 다만 문장을 읽어 보면 사기 수법이 분명하지는 않아요`);
     } else {
       readNote = `낱말 신호(${hard.join(' / ')})는 문장을 읽어 보면 받은 사람에게 하라는 요구가 아니라서 판정에서 뺐어요`;
+      // 뺀 낱말 신호는 근거의 「사기 수법 신호」 줄과 할 일(앱 검사)에도 남기지 않음(판정과 근거가 어긋나지 않게)
+      dropped = true;
     }
     hard.length = 0;
   }
@@ -981,7 +986,7 @@ async function checkScamMessage(a, env) {
   todo.push(`문자 속 링크·번호 말고 직접 확인하세요: ${how.replace(/^문자 속 링크(·번호)? 말고,? /, '')}`);
   // 문자 속 번호로 이미 전화했을 수 있는 사람(「이미 전화해버렸어요」)
   const callNo = phoneRows.some((r) => r.어디 === '문자 속 번호' && !/대표 전화와 같음/.test(r.글));
-  if (hostRows.length || found.some((f) => f.n === '앱 설치')) todo.push('이미 눌렀거나 앱을 깔았다면 휴대폰 백신으로 검사하고 118(한국인터넷진흥원 불법스팸·스미싱 상담)에 문의하세요.');
+  if (hostRows.length || (!dropped && found.some((f) => f.n === '앱 설치'))) todo.push('이미 눌렀거나 앱을 깔았다면 휴대폰 백신으로 검사하고 118(한국인터넷진흥원 불법스팸·스미싱 상담)에 문의하세요.');
   if (callNo) todo.push(`문자 속 번호로 전화해 카드번호·인증번호·비밀번호를 알려 줬다면 ${org ? org.이름 + ' 대표 전화' + (org.전화.length ? '(' + org.전화[0] + ')' : '') : '그 회사 공식 번호'}로 바로 정지를 요청하세요.`);
   todo.push('돈을 보냈다면 바로 112와 보낸 은행에 지급정지를 요청하세요.');
   const basis = [];
@@ -989,7 +994,8 @@ async function checkScamMessage(a, env) {
   basis.push(org ? `문자가 밝힌 곳: ${said}${org.이름}(공식 주소 ${org.주소.join(', ') || '목록에 없음'}, 대표 전화 ${org.전화.join(', ') || '목록에 없음'})` : claimed && text.includes(claimed) ? `문자가 밝힌 곳: ${safeText(claimed, 20)}(공식 목록에 없는 곳이라 문자 속 주소·번호·요구로 판정)` : '문자가 밝힌 곳: 공식 목록에서 못 찾음');
   for (const r of hostRows) basis.push(`문자 속 주소 ${safeText(r.h, 80)}: ${r.글}`);
   for (const r of phoneRows) basis.push(`${r.어디} ${safeText(r.n, 30)}: ${r.글}`);
-  basis.push(other.length ? `사기 수법 신호: ${other.map((f) => f.n).join(', ')}` : '사기 수법 신호: 앱 설치·정보 요구·돈 요구·가족 사칭·기한 재촉 모두 없음');
+  const shown = dropped ? other.filter((f) => !hardSig[f.n]) : other;
+  basis.push(shown.length ? `사기 수법 신호: ${shown.map((f) => f.n).join(', ')}` : '사기 수법 신호: 앱 설치·정보 요구·돈 요구·가족 사칭·기한 재촉 모두 없음');
   const claimLines = bn ? [
     `- ${safeText(bn, 30)}이라는 지원금이 있다 → 〔지원금 목록 결과 1〕`,
     `- 지금 신청을 받는다 → 〔지원금 목록 결과 2〕`,
