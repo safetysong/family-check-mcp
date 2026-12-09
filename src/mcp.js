@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.1' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.2' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -692,32 +692,94 @@ function checkHealthIngredient(a) {
 
 // ---------- 보조금24 지원금·혜택 ----------
 let GOV_TOTAL = { at: 0, n: 0 };
-async function gov(env, params) {
+// 같은 낱말은 30분 동안 같은 답(보조금24가 잠깐 안 될 때 답이 흔들리지 않게), 조회가 안 되면 하루 안에 받아 둔 답을 씀
+const GOV_CACHE = new Map();
+async function govOnce(env, params) {
   const qs = new URLSearchParams(params); qs.set('serviceKey', env.DATA_KEY);
-  const r = await fetch(`https://api.odcloud.kr/api/gov24/v3/serviceList?${qs}`, { signal: AbortSignal.timeout(8000) });
+  const r = await fetch(`https://api.odcloud.kr/api/gov24/v3/serviceList?${qs}`, { signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error('보조금24 응답 ' + r.status);
   return r.json();
 }
+async function gov(env, params, t0) {
+  try { return await govOnce(env, params); } catch (e) {
+    if (/응답 4\d\d$/.test(String(e.message)) || Date.now() - t0 > 9000) throw e;
+    await new Promise((r) => setTimeout(r, 300));
+    return govOnce(env, params);
+  }
+}
+// 문자 없이 지원금 소식만 물었을 때 사용자에게 그대로 보일 글(에이전트가 본문을 지어 쓰지 않게 서버가 다 만듦)
+const benAns = (lines) => `\n지원금만 물었을 때 답 글(문자 없이 지원금 소식만 물은 사용자에게 그대로 보일 글, 다음 줄부터 「지원금 답 글 끝」 앞까지):\n${lines.join('\n')}\n지원금 답 글 끝`;
+const GOV24_LINE = '정부24(공식 주소 gov.kr, 대표 전화 1588-2188)';
 async function findBenefit(a, env) {
   const kw = String(a.keyword || '').trim().slice(0, 40);
   if (kw.length < 2) return '[결과: 낱말 없음] 지원금·혜택 이름의 핵심 낱말이 두 글자보다 짧음(받는 꼴 예: 에너지바우처, 근로장려금)';
+  const hit = GOV_CACHE.get(kw);
+  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.text;
+  const t0 = Date.now();
   try {
-    if (!GOV_TOTAL.n || Date.now() - GOV_TOTAL.at > 6 * 3600 * 1000) { const t = await gov(env, { page: 1, perPage: 1 }); GOV_TOTAL = { at: Date.now(), n: t.totalCount || t.matchCount || 0 }; }
-    let j = await gov(env, { page: 1, perPage: 5, 'cond[서비스명::LIKE]': kw });
+    let j = await gov(env, { page: 1, perPage: 5, 'cond[서비스명::LIKE]': kw }, t0);
+    if (!Array.isArray(j.data)) throw new Error('보조금24 응답 꼴 다름');
     let how = '서비스 이름';
-    if (!(j.data || []).length) { j = await gov(env, { page: 1, perPage: 5, 'cond[서비스목적요약::LIKE]': kw }); how = '서비스 목적'; }
-    const d = j.data || [];
-    const head = `조회 범위: 보조금24 지금 안내 중인 서비스 ${(Number(GOV_TOTAL.n) || 0).toLocaleString('ko-KR')}건(행정안전부), 이 낱말은 방금 조회\n`;
+    if (!j.data.length) {
+      j = await gov(env, { page: 1, perPage: 5, 'cond[서비스목적요약::LIKE]': kw }, t0); how = '서비스 목적';
+      if (!Array.isArray(j.data)) throw new Error('보조금24 응답 꼴 다름');
+    }
+    // 전체 건수는 6시간마다, 못 받아도 낱말 조회 답은 그대로 냄
+    if (!GOV_TOTAL.n || Date.now() - GOV_TOTAL.at > 6 * 3600 * 1000) {
+      try { const t = await gov(env, { page: 1, perPage: 1 }, t0); const n = Number(t.totalCount || t.matchCount) || 0; if (n) GOV_TOTAL = { at: Date.now(), n }; } catch { /* 옛 값 그대로 */ }
+    }
+    const d = j.data.map((x) => x || {});
+    const total = GOV_TOTAL.n ? ` ${Number(GOV_TOTAL.n).toLocaleString('ko-KR')}건` : '';
+    const kst = new Date(Date.now() + 9 * 3600000).toISOString();
+    const day = kst.slice(0, 10);
+    const head = `조회 범위: 보조금24 지금 안내 중인 서비스${total}(행정안전부), 이 낱말 조회 시각 ${day} ${kst.slice(11, 16)}(한국 시각)\n`;
     const kq = q(kw, 40);
-    if (!d.length) return head + `[결과: 없음] ${kq} 글자가 이름·목적에 들어간 서비스가 보조금24 목록에 없음, 끝난 일회성 지원금이거나 없는 지원금일 수 있음` +
-      `\n판정 문구: 【판정】 근거 없음(보조금24에서 지금 안내 중인 지원금 가운데 이름에 ${kq} 글자가 든 것이 없어요), 문자 링크로 신청하지 말고 정부24·보조금24에서 직접 찾아보세요` +
-      `\n결과의 뜻: 「없음」만으로는 사기로 정해지지 않음` +
-      `\n이 목록으로 알 수 없는 것: 그 지원금이 실제로 있었던 제도인지, 지난 신청 기간(보조금24 목록은 지금 안내 중인 서비스만 실림), 지난 신청 기간이 「지금 신청」 주장의 판정 근거` + CLAIMS_RULE;
-    return head + `[결과: ${how}에 ${kq} 글자가 든 서비스 ${Number(j.matchCount ?? d.length) || d.length}건 중 ${d.length}건]\n` + d.map((x, i) =>
-      `${i + 1}) ${q(x['서비스명'], 80)} | ${q(x['소관기관명'], 40)}\n   신청 기한: ${q(x['신청기한'], 80, '모름')} | 신청 방법: ${q(x['신청방법'], 80, '모름')} | 접수: ${q(x['접수기관'], 40, '모름')}\n   지원 내용: ${q(x['지원내용'], 150)}\n   대상: ${q(x['지원대상'], 120)}\n   문의: ${q(x['전화문의'], 40)} | 자세히: ${q(x['상세조회URL'], 200)}`).join('\n') +
-      `\n판정 문구: 【판정】 근거 있음(보조금24에 ${kq} 글자가 든 안내가 있어요), 신청은 문자 링크 말고 보조금24 안내의 신청 방법으로 하세요` +
-      `\n판정 기준: 보조금24 안내가 공식 신청처와 기간, 문자 속 링크·기한이 이와 다르면 그 부분은 근거 없음` + CLAIMS_RULE;
-  } catch (e) { return `[조회 실패] 보조금24 조회가 지금 안 됨(${q(e.message, 80)})\n이때 판정: 확인 못 함\n판정 문구: 【판정】 확인 못 함(보조금24 조회가 지금 안 돼요), 정부24·보조금24에서 직접 찾아보세요`; }
+    let text;
+    if (!d.length) {
+      const v = `【판정】 근거 없음(보조금24에서 지금 안내 중인 지원금 가운데 이름에 ${kq} 글자가 든 것이 없어요), 문자 링크로 신청하지 말고 정부24·보조금24에서 직접 찾아보세요`;
+      text = head + `[결과: 없음] ${kq} 글자가 이름·목적에 들어간 서비스가 보조금24 목록에 없음, 끝난 일회성 지원금이거나 없는 지원금일 수 있음` +
+        `\n판정 문구: ${v}` +
+        `\n결과의 뜻: 「없음」만으로는 사기로 정해지지 않음` +
+        `\n이 목록으로 알 수 없는 것: 그 지원금이 실제로 있었던 제도인지, 지난 신청 기간(보조금24 목록은 지금 안내 중인 서비스만 실림), 지난 신청 기간이 「지금 신청」 주장의 판정 근거` + CLAIMS_RULE +
+        benAns([v, '', '근거',
+          `- 보조금24(행정안전부)에서 지금 안내 중인 서비스${total} 가운데 이름·목적에 ${kq} 글자가 든 것이 없어요(${day} 조회).`,
+          '- 보조금24 목록에는 지금 안내 중인 서비스만 실려요. 끝난 지원금인지 처음부터 없는 지원금인지는 이 목록으로 알 수 없어요.',
+          '', '할 일',
+          `- ${GOV24_LINE}에 직접 들어가 지원금 이름으로 찾아보세요.`,
+          '- 신청하라는 문자·카톡을 받았다면 링크를 누르지 말고, 그 문자를 글이나 화면 사진으로 보내 주시면 공식 주소와 대조해 드려요.',
+          '', '보낼 말',
+          `${kq} 글자가 든 지원금은 지금 보조금24 안내 목록에 없어요. 문자 링크로 신청하지 말고 정부24(gov.kr)에서 직접 확인해 보세요.`]);
+    } else {
+      const m = Number(j.matchCount ?? d.length) || d.length;
+      const v = `【판정】 근거 있음(보조금24에 ${kq} 글자가 든 안내가 있어요), 신청은 문자 링크 말고 보조금24 안내의 신청 방법으로 하세요`;
+      const top = d.slice(0, 3);
+      text = head + `[결과: ${how}에 ${kq} 글자가 든 서비스 ${m}건 중 ${d.length}건]\n` + d.map((x, i) =>
+        `${i + 1}) ${q(x['서비스명'], 80)} | ${q(x['소관기관명'], 40)}\n   신청 기한: ${q(x['신청기한'], 80, '모름')} | 신청 방법: ${q(x['신청방법'], 80, '모름')} | 접수: ${q(x['접수기관'], 40, '모름')}\n   지원 내용: ${q(x['지원내용'], 150)}\n   대상: ${q(x['지원대상'], 120)}\n   문의: ${q(x['전화문의'], 40)} | 자세히: ${q(x['상세조회URL'], 200)}`).join('\n') +
+        `\n판정 문구: ${v}` +
+        `\n판정 기준: 보조금24 안내가 공식 신청처와 기간, 문자 속 링크·기한이 이와 다르면 그 부분은 근거 없음` + CLAIMS_RULE +
+        benAns([v, '', '근거',
+          how === '서비스 이름' ? `- 보조금24(행정안전부) 서비스 이름에 ${kq} 글자가 든 안내가 ${m}건 있어요(${day} 조회). 아래는 앞의 ${top.length}건이에요.`
+            : `- 보조금24(행정안전부)에 이름이 ${kq}인 안내는 없고, 설명에 그 글자가 든 안내가 ${m}건 있어요(${day} 조회). 아래는 앞의 ${top.length}건이에요. 찾으시는 지원금과 같은 것인지 꼭 확인하세요.`,
+          ...top.map((x) => `- ${q(x['서비스명'], 80)} | ${q(x['소관기관명'], 40)} | 신청 기한 ${q(x['신청기한'], 80, '모름')} | 신청 방법 ${q(x['신청방법'], 80, '모름')} | 문의 ${q(x['전화문의'], 40, '모름')}`),
+          '', '할 일',
+          '- 신청은 위 안내의 신청 방법으로 하세요. 문자·카톡 속 링크로는 신청하지 마세요.',
+          '- 이름이 비슷한 다른 지원금일 수 있으니 대상과 신청 기한을 안내에서 꼭 확인하세요.',
+          `- ${GOV24_LINE}에 직접 들어가 같은 이름으로 찾으면 자세한 안내가 나와요.`,
+          '', '보낼 말',
+          how === '서비스 이름' ? `${kq} 글자가 든 지원금 안내가 보조금24에 있어요. 신청은 문자 링크 말고 정부24(gov.kr)에서 직접 해 주세요.`
+            : `설명에 ${kq} 글자가 든 지원금 안내가 보조금24에 있어요. 같은 지원금인지 정부24(gov.kr)에서 직접 확인하고, 문자 링크로는 신청하지 마세요.`]);
+    }
+    GOV_CACHE.set(kw, { at: Date.now(), text });
+    if (GOV_CACHE.size > 300) GOV_CACHE.delete(GOV_CACHE.keys().next().value);
+    return text;
+  } catch (e) {
+    if (hit && Date.now() - hit.at < 24 * 3600 * 1000) return '[지금은 보조금24 조회가 안 돼 앞서 받은 답을 씀, 조회 시각은 아래 줄]\n' + hit.text;
+    const v = '【판정】 확인 못 함(보조금24 조회가 지금 안 돼요), 정부24·보조금24에서 직접 찾아보세요';
+    return `[조회 실패] 보조금24 조회가 지금 안 됨(${q(e.message, 80)})\n이때 판정: 확인 못 함\n판정 문구: ${v}` +
+      benAns([v, '', '할 일',
+        `- 잠시 뒤 다시 물어보시거나, ${GOV24_LINE}에 직접 들어가 지원금 이름으로 찾아보세요.`,
+        '- 그동안 문자·카톡 속 링크로는 신청하지 마세요.']);
+  }
 }
 
 // ---------- 사기 문자 신호 ----------
