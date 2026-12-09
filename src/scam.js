@@ -24,7 +24,7 @@ function unfold(s) {
 export const HOST_LIMIT = 30;
 const FILE_EXT = new Set('pdf jpg jpeg png gif bmp webp heic hwp hwpx doc docx xls xlsx ppt pptx zip rar 7z txt csv mp4 mp3 mov avi wav'.split(' '));
 const KNOWN_TLD = new Set(('kr 한국 com net org biz info xyz top site shop store link click me io cc ly gl do gd co to app vip online club live pro icu cn sbs cfd bond cyou fun win buzz work life space tech website today world cloud page dev asia tk ml ga cf gq ru hk jp vn us tw ph bz so ws id ad cam mobi one services support help center rest bar lol mom pw su uk de fr in sg my th au ca eu ai tv fm im ms la cx gg st ink news blog').trim().split(' '));
-export function findHosts(text) {
+export function findHosts(text, atOut) {
   const t = unfold(text);
   const out = [];
   let loose = false;
@@ -50,16 +50,17 @@ export function findHosts(text) {
     w = w.replace(/^(?:https?|ftp):\/\//, '');
     // 머리 = 첫 / ? # 앞
     let head = w.split(/[/?#\\]/)[0];
+    let viaAt = false;
     if (head.includes('@')) {
       const at = head.lastIndexOf('@');
       // 주소 꼴(앞에 http:// 이 있거나 뒤에 경로가 있음)이면 @ 뒤가 실제 목적지, 아니면 전자우편이라 뺌
-      if (scheme || w.length > head.length) head = head.slice(at + 1); else continue;
+      if (scheme || w.length > head.length) { head = head.slice(at + 1); viaAt = true; } else continue;
     }
     head = head.replace(/:\d+$/, '').replace(/[.。]+$/, '');
     // 한글 조사가 붙은 끝(「cjlogistics.com에서」)은 떼고 봄
     const mm = head.match(/^((?:[a-z0-9가-힣](?:[a-z0-9가-힣-]{0,61}[a-z0-9가-힣])?\.)+(?:[a-z]{2,12}|한국))(?=$|[가-힣])/);
     loose = scheme || /^www\./.test(w) || w.length > head.length;
-    if (mm) add(mm[1]);
+    if (mm) { const n0 = out.length; add(mm[1]); if (viaAt && out.length > n0 && atOut) atOut.add(out[out.length - 1]); }
     // 영어 글자와 똑같이 생긴 다른 나라 글자(키릴 「с」 등)가 섞인 주소는 그대로 남겨 흉내로 봄
     else if (/^[\p{L}\p{N}.-]+\.[a-z]{2,12}$/u.test(head) && /[^\x00-\x7f가-힣]/.test(head)) { const g = head.replace(/^www\./, ''); if (!out.includes(g)) out.push(g); }
     else if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(head)) { if (!out.includes(head)) out.push(head); }
@@ -80,6 +81,8 @@ export function findPhones(text) {
 export const digits = (s) => String(s || '').replace(/\D/g, '').replace(/^82(?=1[016789]\d{7,8}$|[2-6]\d{7,9}$)/, '0').replace(/^0(?:2|[3-6]\d)(?=1[5-9]\d{6}$)/, '');
 const tidy = (t) => String(t || '').trim().replace(/^[^\d(]+|[^\d]+$/g, '').replace(/^\(?(0\d{1,2})\)\s*/, '$1-').replace(/^0(?:2|[3-6]\d)[-)\s]*(?=1[5-9]\d{2}-?\d{4}$)/, '');
 export const isMobile = (s) => /^01[016789]\d{7,8}$/.test(digits(s));
+// 050 안심번호(택배 기사·가게 주문 연락에 흔함)는 개인 연락 번호로 봄
+const isPersonal = (s) => isMobile(s) || /^050\d{8,9}$/.test(digits(s));
 
 // 주소가 그 도메인이거나 그 아래 주소인지(「cjlogistics.com.kr-track.top」은 아님)
 const under = (host, dom) => host === dom || host.endsWith('.' + dom);
@@ -122,19 +125,21 @@ export function findOrg(text, claimed) {
 }
 
 // 문자 갈래(앞에 있는 것이 먼저)
+// 투자 권유 낱말(코인노래방·코인 세탁 같은 생활 말은 뺌)
+export const INVEST = /(리딩방|고수익|수익률|원금 ?보장|코인(?! ?(노래|세탁|빨래|락커|로커|주차|정산))|주식 ?(정보|추천|종목)|상한가|급등 ?(예상 ?|임박 ?)?(주|종목)|수익 ?인증|종목 ?(\d+ ?개 ?)?(를 ?|을 ?)?(무료 ?)?(로 ?)?(공개|추천)|VIP ?(방|리딩|종목)|부업|재택 ?알바|투자 ?(정보|기회)|수익 ?(공유|나눔) ?방|종목[^\n]{0,8}공개|체험 ?금|투자 ?하면[^\n]{0,15}수익)/;
 export const KINDS = [
-  ['가족·지인 사칭', /((엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|고모|나야|저예요).{0,30}(폰|휴대폰|핸드폰|액정|번호|유심).{0,15}(깨|고장|바꿨|바뀌|잃어|분실|수리|정지)|이 번호로 (연락|문자|카톡)|대신 (결제|송금|입금))/],
+  ['가족·지인 사칭', /((엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|고모|나야|저예요).{0,30}(폰|휴대폰|핸드폰|액정|번호|유심).{0,15}(깨|고장|바꿨|바뀌|잃어|분실|수리|정지)|(엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|고모|나야|저예요|새 ?번호|번호 ?(바꿨|바뀌))[^\n]{0,40}이 번호로 (연락|문자|카톡)|대신 (결제|송금|입금))/],
   ['택배·배송', /(택배|배송|운송장|송장|주소지|주소 ?(불일치|오류|확인|불명)|부재|반송|보관 ?중|물품|도착 예정)/],
   ['과태료·통행료', /(과태료|범칙금|교통 ?(법규 ?)?위반|신호 ?위반|속도 ?위반|주정차|통행료|하이패스)/],
   ['지원금·환급', /(지원금|보조금|바우처|장려금|소비 ?쿠폰|민생|환급금?|재난 ?지원|국민 ?지원|생활 ?안정)/],
-  ['요금·미납', /(전기 ?요금|가스 ?요금|수도 ?요금|통신 ?요금|주차 ?요금|관리비|단전|단수|요금[^\n]{0,10}(미납|연체|체납)|미납 ?요금)/],
+  ['요금·미납', /(전기 ?요금|가스 ?요금|수도 ?요금|통신 ?요금|주차 ?요금|관리비|단전|단수|요금[^\n]{0,10}(미납|연체|체납)|미납 ?요금|(비용|수강료|학원비|회비|관리비)[^\n]{0,10}(미납|연체|체납|실패))/],
   ['중고거래', /(당근|번개장터|중고나라|중고 ?거래|안전 ?(결제|거래) ?(요청|링크|확인))/],
   ['대출 권유', /(대환 ?대출|저금리 ?(대출|전환)|대출 ?(승인|가능|한도|상담|안내|신청|진행)|한도 ?(조회|상향)|정부 ?지원 ?대출|햇살론|신용 ?(등급|점수) ?(상향|올려))/],
   ['카드·결제 승인', /(승인|결제|해외 ?(사용|결제)|카드 ?(발급|배송|도용)|본인 ?아닐 ?경우|명의 ?도용)/],
   ['건강보험·검진', /(건강 ?검진|건강 ?보험|검진 ?(결과|안내|대상)|국민연금)/],
   ['수사기관·법원', /(검찰|경찰|수사관|사건 ?번호|출석|법원|소환|금융감독원 ?직원|명의가 ?도용)/],
-  ['경조사 초대', /(청첩장|모바일 ?(초대장|청첩)|부고|부의|별세|돌잔치|결혼식|장례식장)/],
-  ['투자·부업', /(리딩방|고수익|수익률|원금 ?보장|코인|주식 ?(정보|추천|종목)|부업|재택 ?알바|투자 ?(정보|기회))/],
+  ['경조사 초대', /(청\s*첩\s*장|모\s*바\s*일\s*(초\s*대\s*장|청\s*첩)|부\s*고|訃|부\s*의\s*금|별\s*세|돌\s*잔\s*치|결\s*혼\s*식|장\s*례\s*식\s*장|[모부]\s*친\s*상|빈\s*소\s*(안내|는|:)|발\s*인)/],
+  ['투자·부업', INVEST],
 ];
 export const kindOf = (text) => (KINDS.find(([, re]) => re.test(String(text || ''))) || [''])[0];
 
@@ -171,7 +176,7 @@ function judgeHost(h, org) {
   const owner = ORGS.find((o) => o.주소.some((d) => under(h, d)));
   if (org && !org.주소.length) return owner && owner !== org ? { 등급: '다름', 글: `${org.이름} 공식 주소가 아님(${owner.이름} 주소)` } : { 등급: '모름', 글: `${org.이름} 공식 주소가 목록에 없어 대조 못 함` };
   // 앞에 기관 주소 모양(「seoul.go.kr.」 「naver.com.」)을 붙이고 실제로는 다른 주소로 가는 꼴
-  const fm = h.match(/^(.*?\.(?:(?:go|or|co|ac|ne)\.kr|gov\.kr|com|net|org))\.(?=[a-z0-9-]+\.[a-z])/);
+  const fm = h.match(/^(.*?\.(?:(?:go|or|co|ac|ne|re|hs|es|ms)\.kr|gov\.kr|kr|com|net|org))\.(?=[a-z0-9-]+\.[a-z])/);
   const front = fm ? { 등급: '흉내', 글: `앞에 ${fm[1]} 모양을 붙였지만 실제 주소는 ${baseDom(h)}` } : null;
   if (org) {
     if (org.주소.some((d) => under(h, d))) return { 등급: '같음', 글: `${org.이름} 공식 주소(${org.주소.join(', ')})와 같음` };
@@ -192,13 +197,16 @@ function judgeHost(h, org) {
 export function compareMessage(text, sender, claimed) {
   const kind = kindOf(text);
   const org = findOrg(text, claimed);
-  let hosts = findHosts(text);
-  // 카드 결제 승인 문자의 가맹점 이름(「NETFLIX.COM USD 13.99」)은 누르는 주소가 아님: 대문자로만 쓰고 http·www·경로 없이 바로 뒤에 금액이 오는 낱말은 주소로 세지 않음
+  const atSet = new Set();
+  let hosts = findHosts(text, atSet);
+  // 카드 결제 승인 문자의 가맹점 이름(「NETFLIX.COM USD 13.99」 「… NETFLIX.COM 누적 …」)은 누르는 주소가 아님: 대문자로만 쓰고 http·www·경로 없이 바로 뒤에 금액·누적·승인·날짜·시각 같은 승인 문자 낱말이 오거나 바로 앞이 금액이거나 줄이 끝나는 낱말은 주소로 세지 않음
+  let merch = new Set();
   if (kind === '카드·결제 승인') {
-    const merch = new Set((String(text || '').normalize('NFKC').match(/(?<![A-Za-z0-9./:@-])(?:[A-Z0-9-]+\.)+[A-Z]{2,12}(?=\s+(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩|[0-9][0-9,.]*\s*원))/g) || []).filter((w) => !/^WWW\./.test(w)).map((w) => w.toLowerCase()));
+    merch = new Set((String(text || '').normalize('NFKC').match(/(?<![A-Za-z0-9./:@-])(?:[A-Z0-9-]+\.)+[A-Z]{2,12}(?![./A-Za-z0-9])(?=\s+(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩|[0-9][0-9,.]*\s*원|누적|승인|일시불|할부|취소|잔액|\d{1,2}[/.-]\d{1,2}|\d{1,2}:\d{2})|\s*$|(?<=(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩)\s*[0-9][0-9,.]*\s+(?:[A-Z0-9-]+\.)+[A-Z]{2,12}))/gm) || []).filter((w) => !/^WWW\./.test(w)).map((w) => w.toLowerCase()));
     hosts = hosts.filter((h) => !merch.has(h));
   }
-  const hostRows = hosts.map((h) => ({ h, ...judgeHost(h, org) }));
+  // 「진짜주소%2F…@가짜주소」: @ 앞 글은 꾸밈이고 실제로는 @ 뒤 주소로 감
+  const hostRows = hosts.map((h) => { const j = judgeHost(h, org); return atSet.has(h) && j.등급 !== '같음' ? { h, 등급: '흉내', 글: `@ 앞에 다른 주소 모양을 꾸며 넣었지만 실제로 가는 곳은 @ 뒤 ${h}` } : { h, ...j }; });
   const phones = findPhones(text);
   const phoneRows = [];
   const offTel = org ? org.전화.map(digits) : [];
@@ -209,10 +217,12 @@ export function compareMessage(text, sender, claimed) {
     if (org) {
       if (offTel.includes(d)) 글 = `${org.이름} 대표 전화와 같음`;
       // 휴대폰 번호(택배 기사 번호 등)는 진짜 안내에도 있어 「확인 필요」 거리로만
-      else if (isMobile(p)) { 글 = `휴대폰 번호, ${org.이름} 대표 전화(${org.전화.join(', ') || '목록에 없음'})가 아님(택배 기사 번호일 수도 있음)`; 등급 = '휴대폰'; }
+      else if (isPersonal(p)) { 글 = `${isMobile(p) ? '휴대폰 번호' : '안심번호(050)'}, ${org.이름} 대표 전화(${org.전화.join(', ') || '목록에 없음'})가 아님(택배 기사 번호일 수도 있음)`; 등급 = '휴대폰'; }
       else if (known && known !== org) { 글 = `${org.이름} 대표 전화가 아님(${known.이름} 번호)`; 등급 = '다름'; }
       // 금융위원회 자료의 번호는 본점 번호라 고객센터 번호와 다를 수 있음
-      else if (org.본점번호 || !org.전화.length) { 글 = `${org.이름} 공식 목록 번호(${org.전화.join(', ') || '없음'})와 다름(고객센터 번호일 수 있어 카드 뒷면·공식 앱 번호로 확인)`; 등급 = '모름'; }
+      // 공식 번호가 목록에 없으면 대조할 수 없으니 「다름」으로 치지 않음
+      else if (!org.전화.length) { 글 = `대조할 ${org.이름} 공식 번호가 목록에 없음(공식 앱·누리집 번호로 확인)`; }
+      else if (org.본점번호) { 글 = `${org.이름} 공식 목록 번호(${org.전화.join(', ') || '없음'})와 다름(고객센터 번호일 수 있어 카드 뒷면·공식 앱 번호로 확인)`; 등급 = '모름'; }
       // 15xx·16xx·18xx·080 같은 전국 대표번호는 회사가 여럿 쓰기도 해 목록에 없으면 「확인 필요」 거리로만
       else if (/^(1[5-8]\d{2}\d{4}|080\d{7,8})$/.test(d)) { 글 = `${org.이름} 공식 목록 번호(${org.전화.join(', ')})에 없는 대표번호(다른 고객센터 번호일 수 있어 공식 앱·누리집 번호로 확인)`; 등급 = '모름'; }
       else { 글 = `${org.이름} 대표 전화(${org.전화.join(', ')})가 아님${known ? `(${known.이름} 번호)` : ''}`; 등급 = '다름'; }
@@ -224,7 +234,7 @@ export function compareMessage(text, sender, claimed) {
     const d = digits(sender);
     phoneRows.push({ 어디: '보낸 번호', n: sender, 글: isMobile(sender) ? (org ? `휴대폰 번호, ${org.이름} 대표 전화(${org.전화.join(', ')})가 아님` : '휴대폰 번호(기관·회사 안내 문자는 보통 대표 번호로 옴)') : org ? (offTel.includes(d) ? `${org.이름} 대표 전화와 같음(번호는 속여 보낼 수 있어 이것만으로 진짜라는 뜻은 아님)` : !org.전화.length ? `대조할 ${org.이름} 공식 번호 없음` : org.본점번호 ? `${org.이름} 공식 목록 번호(${org.전화.join(', ')})와 다름(문자 발송 번호는 따로 쓸 수 있어 공식 앱으로 확인)` : `${org.이름} 대표 전화(${org.전화.join(', ') || '목록에 없음'})와 다름`) : '대조할 공식 번호 없음', 등급: isMobile(sender) ? '휴대폰' : org && org.전화.length && !offTel.includes(d) ? (org.본점번호 ? '모름' : '다름') : '' });
   }
-  return { kind, org, hostRows, phoneRows };
+  return { kind, org, hostRows, phoneRows, merch: [...merch] };
 }
 
 // 보낼 말에 넣는 짧은 확인 길(첫 마디만)
