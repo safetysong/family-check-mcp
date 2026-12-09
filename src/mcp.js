@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.7' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.8' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -1110,6 +1110,9 @@ async function checkScamMessage(a, env) {
   // 「주민센터에서」처럼 확인·조회로 끝나지 않는 확인 길 뒤에 「해 보세요」를 붙이면 「주민센터에서해 보세요」가 되어 「확인」을 붙임
   const sh = /(확인|조회|문의|신고)$/.test(sh0) ? sh0 : sh0 + ' 확인';
   const sameAll = hostRows.length && hostRows.every((r) => r.등급 === '같음');
+  // 주소 없이 문자 속 번호만 있고 그 번호가 모두 밝힌 곳의 대표 전화와 같으면 그것을 까닭으로 씀(같은 꼴 가짜 문자와 갈린 까닭이 보이게, 12/09 정엽님 「이상한지 이상하지 않은지를 판별하는게 중요」)
+  const inNo = phoneRows.filter((r) => r.어디 === '문자 속 번호');
+  const sameNo = !!org && !hostRows.length && inNo.length > 0 && inNo.every((r) => /대표 전화와 같음/.test(r.글));
   let v, why, line, send, sendShort;
   if (hard.length) {
     v = '사기 의심'; why = hard[0];
@@ -1118,6 +1121,7 @@ async function checkScamMessage(a, env) {
     sendShort = `그 문자는 사기 문자로 보여요. ${hostRows.length ? '링크는 누르지 말고' : '답장하거나 돈을 보내지 말고'}, ${sh}해 보세요.`;
   } else if (soft.length) { v = '확인 필요'; why = soft[0]; line = '문자 속 링크·번호 말고 직접 확인하세요'; send = `그 문자는 아직 진짜인지 알 수 없어요. 문자 속 링크나 번호 말고 ${sh}해 보세요.`; }
   else if (sameAll) { v = '사기 신호 없음'; why = `문자 속 주소가 ${org ? org.이름 : hostRows[0].글.split(' 공식')[0]} 공식 주소와 같아요`; line = '그래도 돈·인증번호를 달라고 하면 멈추세요'; send = `그 문자 속 주소는 ${org ? org.이름 : '그 기관'} 공식 주소와 같아요. 그래도 돈이나 인증번호를 달라고 하면 바로 멈추세요.`; }
+  else if (sameNo) { v = '사기 신호 없음'; why = `문자 속 번호가 ${org.이름} 대표 전화와 같아요`; line = '그래도 돈·인증번호를 달라고 하면 멈추세요'; send = `그 문자 속 번호는 ${org.이름} 대표 전화와 같아요. 그래도 돈이나 인증번호를 달라고 하면 바로 멈추세요.`; }
   else if (readNote) { v = '사기 신호 없음'; why = '낱말로는 요구처럼 보이지만 문장을 읽어 보면 받은 사람에게 하라는 일이 없어요'; line = '신호가 없다고 안전하다는 뜻은 아니에요'; send = '그 문자는 문장을 읽어 보면 돈이나 정보를 달라는 내용이 아니에요. 그래도 돈이나 인증번호를 달라는 연락이 따로 오면 보내기 전에 꼭 직접 확인해 주세요.'; }
   else { v = '사기 신호 없음'; why = '정해 둔 사기 신호가 없어요'; line = '신호가 없다고 안전하다는 뜻은 아니에요'; send = '그 문자에서 사기 신호는 못 찾았어요. 그래도 돈이나 인증번호를 달라고 하면 보내기 전에 꼭 직접 확인해 주세요.'; }
   out += `\n판정 문구: 【판정】 ${v}(${why}), ${line}` +
