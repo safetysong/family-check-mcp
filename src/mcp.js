@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.4' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.5' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -934,9 +934,6 @@ async function checkScamMessage(a, env) {
     hard.length = 0;
   }
   if (!hard.length && rv === '사기 의심' && asks.length) hard.push(`문장을 읽어 보면 받은 사람에게 ${asks.join(', ')} 같은 일을 하라는 사기 수법이에요`);
-  if (!hard.length && rv === '사기 의심' && !asks.length) soft.push('문장을 읽어 보면 사기 문자와 닮은 데가 있어요');
-  // 받는 사람에게 하라는 일이 하나도 없으면 확인할 것도 없어 더하지 않음, 판단 칸 없이 하라는 일만 채운 경우도 확인 필요로
-  if (!hard.length && asks.length && (rv === '확인 필요' || rv === '')) soft.push('문장을 읽어 보면 사기 문자와 닮은 데가 있어요');
   for (const r of hostRows) if (r.등급 === '모름' && (!inst || shopOwn || r.누구나 || r.정부 || !(riskyTld(r.h) || govKind))) soft.push(r.누구나 ? `문자 속 주소(${safeText(r.h, 60)})가 누구나 만들 수 있는 페이지라 누가 만들었는지 알 수 없어요` : r.정부 ? `문자 속 주소(${safeText(r.h, 60)})가 정부 주소지만 ${org ? org.이름 + ' 공식 주소는 아니에요' : '공식 목록에 없어 어느 기관인지 확인이 안 돼요'}` : `문자 속 주소(${safeText(r.h, 60)})가 어느 곳 주소인지 확인이 안 돼요`);
   // 카드 승인 문자의 가맹점 이름(NETFLIX.COM)만 주소 꼴이면 「주소처럼 보이는 글」로 치지 않음
   const linkLeft = merch.length ? LINK.test(merch.reduce((t, m) => t.replace(new RegExp(m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' '), noNeg.normalize('NFKC'))) : true;
@@ -951,8 +948,14 @@ async function checkScamMessage(a, env) {
   if (other.some((f) => f.n === '가족·지인 사칭') && !famAsk) soft.push('가족·지인이 새 번호라고 해요, 예전 번호로 전화해 목소리로 확인하기 전에는 부탁을 들어주지 마세요');
   const contact = hostRows.length > 0 || phoneRows.some((r) => r.어디 === '문자 속 번호') || /(회신|답장|전화\s*(주|바|하)|연락\s*(주|바|하))/.test(noNeg);
   for (const f of other) if (!hardSig[f.n] && !(f.n === '기관 사칭 꼴' && (org || !contact))) soft.push({ '기한 재촉': '기한을 재촉해요', '기관 사칭 꼴': '기관 이름을 앞세운 꼴이에요', '개인 번호 발신': '휴대폰 번호로 왔어요', '대출 권유': '문자로 대출을 권해요' }[f.n] || f.why);
-  const how = howToCheck(kind, org);
-  const sh = shortHow(kind, org);
+  // 문장 뜻 읽기로 더하는 약한 까닭은 규칙이 찾은 까닭 뒤에 둠(규칙이 찾은 까닭이 있으면 그것을 판정 줄에 씀)
+  if (!hard.length && rv === '사기 의심' && !asks.length) soft.push('문장을 읽어 보면 사기 문자와 닮은 데가 있어요');
+  // 받는 사람에게 하라는 일이 하나도 없으면 확인할 것도 없어 더하지 않음, 판단 칸 없이 하라는 일만 채운 경우도 확인 필요로
+  if (!hard.length && asks.length && (rv === '확인 필요' || rv === '')) soft.push('문장을 읽어 보면 사기 문자와 닮은 데가 있어요');
+  // 계좌가 바뀌었다는 문자는 그 기관·가게 앱보다 돈 받을 곳에 전에 알던 번호로 묻는 것이 확인 길(관리사무소·학원·거래처는 공식 목록에 없음)
+  const acctHow = acctChange && !org ? '돈 받을 곳에 전에 알던 번호(고지서·계약서·예전 문자에 적힌 번호)로 전화해 계좌가 정말 바뀌었는지 직접 확인' : '';
+  const how = acctHow || howToCheck(kind, org);
+  const sh = acctHow ? '돈 받을 곳에 전에 알던 번호로 전화해 계좌가 정말 바뀌었는지 직접 확인' : shortHow(kind, org);
   const sameAll = hostRows.length && hostRows.every((r) => r.등급 === '같음');
   let v, why, line, send;
   if (hard.length) {
@@ -983,7 +986,7 @@ async function checkScamMessage(a, env) {
   todo.push('돈을 보냈다면 바로 112와 보낸 은행에 지급정지를 요청하세요.');
   const basis = [];
   const said = claimed && text.includes(claimed) && !org?.이름.includes(claimed) && !claimed.includes(org?.이름 || '\u0000') ? `${safeText(claimed, 20)}, 곧 ` : '';
-  basis.push(org ? `문자가 밝힌 곳: ${said}${org.이름}(공식 주소 ${org.주소.join(', ') || '목록에 없음'}, 대표 전화 ${org.전화.join(', ') || '목록에 없음'})` : '문자가 밝힌 곳: 공식 목록에서 못 찾음');
+  basis.push(org ? `문자가 밝힌 곳: ${said}${org.이름}(공식 주소 ${org.주소.join(', ') || '목록에 없음'}, 대표 전화 ${org.전화.join(', ') || '목록에 없음'})` : claimed && text.includes(claimed) ? `문자가 밝힌 곳: ${safeText(claimed, 20)}(공식 목록에 없는 곳이라 문자 속 주소·번호·요구로 판정)` : '문자가 밝힌 곳: 공식 목록에서 못 찾음');
   for (const r of hostRows) basis.push(`문자 속 주소 ${safeText(r.h, 80)}: ${r.글}`);
   for (const r of phoneRows) basis.push(`${r.어디} ${safeText(r.n, 30)}: ${r.글}`);
   basis.push(other.length ? `사기 수법 신호: ${other.map((f) => f.n).join(', ')}` : '사기 수법 신호: 앱 설치·정보 요구·돈 요구·가족 사칭·기한 재촉 모두 없음');

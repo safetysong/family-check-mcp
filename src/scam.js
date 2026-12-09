@@ -120,7 +120,10 @@ export function findOrg(text, claimed) {
   const c = norm(claimed);
   if (c) { const hit = pool.find(([w]) => c.includes(norm(w))) || pool.find(([w]) => norm(w).includes(c) && c.length >= 3); if (hit) return hit[1]; }
   const t = norm(text);
-  const hit = pool.find(([w]) => norm(w).length >= 2 && t.includes(norm(w)));
+  // 「새 계좌(농협 351-0000-…)」처럼 계좌 번호 바로 앞의 은행 이름은 돈 받는 곳일 뿐 문자를 보낸 곳이 아님(관리사무소·가게 문자를 그 은행 문자로 보지 않음), 긴 이름부터 지워 「카카오뱅크 3333-…」 안의 「카카오」도 남기지 않음
+  let t2 = t;
+  for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=(은행)?[:：]?(?!0\\d{1,2}-\\d{3,4}-\\d{4}(?![\\d-]))(\\d{2,6}-\\d{2,6}-\\d|\\d{10,}))', 'g'), '#'); }
+  const hit = pool.find(([w]) => norm(w).length >= 2 && t2.includes(norm(w)));
   return hit ? hit[1] : null;
 }
 
