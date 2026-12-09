@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.10' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.11' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -826,7 +826,14 @@ async function checkScamMessage(a, env) {
   const raw = String(a.message_text || '');
   const tail = raw.match(/[\s\n]*[(\[「"']?\s*자세히\s*(알려\s*(줘|주세요)|봐\s*(줘|주세요)|요)?\s*[)\]」"']?[.!?]*\s*$/);
   const detail = a.detail === true || !!(tail && raw.slice(0, tail.index).replace(/\s/g, '').length >= 4);
-  const full = tail && raw.slice(0, tail.index).replace(/\s/g, '').length >= 4 ? raw.slice(0, tail.index) : raw;
+  const full0 = tail && raw.slice(0, tail.index).replace(/\s/g, '').length >= 4 ? raw.slice(0, tail.index) : raw;
+  // 사용자가 문자 앞에 붙인 「(이 문자 진짜야?) 보낸 번호 010-…」 머리말은 문자 글이 아님: 모델이 이 머리말을 message_text에 남겨도 보낸 번호로 읽어 같은 답이 나오게(12/09 운영 주소 「자세히」 25번 중 1번이 이 번호를 문자 속 번호로 셈)
+  // 머리말로 보는 때: 앞에 사용자 질문(「…?」)이 있거나 번호 뒤가 줄바꿈·[기관] 꼴로 이어질 때만, 모델이 넣은 보낸 번호와 다르면 떼지 않음(문자 본문이 「발신번호 02-…로 연락」으로 시작하는 사기 문자의 번호를 잃지 않게)
+  const meta = full0.match(/^\s*([^\n?？]{0,20}[?？]\s*)?(?:보낸|발신)\s*번호\s*[:：]?\s*([+\d][\d -]{6,18}\d)\s*/);
+  const dg = (x) => String(x || '').replace(/\D/g, '');
+  const metaOk = !!meta && (!!meta[1] || /^[ \t]*(?:\n|[\[【<(（])/.test(full0.slice(meta[0].length - (meta[0].length - meta[0].trimEnd().length)))) && (!dg(a.sender_number) || dg(a.sender_number) === dg(meta[2])) && full0.slice(meta[0].length).replace(/\s/g, '').length >= 4;
+  const full = metaOk ? full0.slice(meta[0].length) : full0;
+  const metaNo = metaOk ? meta[2].trim() : '';
   const LIMIT = 4000;
   // 「국.민.건.강.보.험」 「사 진 보 기」처럼 한 글자씩 끊어 쓴 글은 이어 붙여 봄(한 글자씩 셋 넘게 이어질 때만), 전각 글자（ＫＢ）는 보통 글자로
   // 「ㅅㅣㄴ한ㅋㅏ드」「전ㅎㅗㅏ」처럼 자음·모음을 풀어 쓴 글은 글자로 다시 모아 봄(NFKC가 자음을 다른 꼴로 바꾸기 전에)
@@ -838,7 +845,7 @@ async function checkScamMessage(a, env) {
     .replace(/\[\s*(?:web|웹)\s*발신\s*\]\s*/gi, '');
   // 글이 비면 「신호 0개」로 잘못 안심시키지 않게 먼저 알림(12/08: 입력 이름을 잘못 넣으면 빈 글로 0개가 나옴)
   if (text.replace(/\s/g, '').length < 4) return '[결과: 글 없음] 받은 문자 글이 비어 있음(message_text에 문자·메시지 글 전체가 있어야 신호를 찾음), 글 없이는 판정할 수 없음';
-  const sender = String(a.sender_number || '').slice(0, 40);
+  const sender = String(a.sender_number || metaNo || '').slice(0, 40);
   const claimed = String(a.claimed_org || '').trim().slice(0, 40);
   const { kind, org, hostRows, phoneRows, merch } = compareMessage(text, sender, claimed);
   // 「개인 번호 발신」은 기관·회사 문자일 때만 신호(친구가 휴대폰으로 보낸 안부 문자는 신호 아님)
