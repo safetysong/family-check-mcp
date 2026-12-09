@@ -38,6 +38,8 @@ export function findHosts(text, atOut) {
     if (!/^(?:[a-z]{2,12}|한국)$/.test(tld)) return;
     // 파일 이름(「안내문.pdf」)은 주소가 아님, http·www·경로 없는 낱말은 실제 쓰는 끝말일 때만(「Mr.Kim」 뺌)
     if (FILE_EXT.has(tld)) return;
+    // 영어 호칭(「Mr. Kim」「Dr. Lee」)을 띄어 쓴 주소로 이어 붙인 것은 주소가 아님(12/09 처음 보는 시험 AG018)
+    if (labels.length === 2 && /^(mr|mrs|ms|dr|prof|jr|sr)$/.test(labels[0]) && !/^(com|net|org|kr|co|io|me|xyz|top|cc)$/.test(tld)) return;
     if (!loose && !KNOWN_TLD.has(tld)) return;
     // 「1.5kg」「v1.2」 같은 숫자 앞마디는 주소가 아님
     if (/^[0-9.]+$/.test(labels.slice(0, -1).join('.'))) return;
@@ -98,7 +100,7 @@ const EXTRA_TEL = {
   하나은행: ['1588-1111', '1599-1111'], 농협은행: ['1661-3000', '1522-3000', '1644-4000'], 기업은행: ['1588-2588', '1566-2566'], 카카오뱅크: ['1599-3333'], 케이뱅크: ['1522-1000'],
   부산은행: ['1588-6200', '1544-6200'], 아이엠뱅크: ['1566-5050', '1588-5050'], 대구은행: ['1566-5050', '1588-5050'], 경남은행: ['1600-8585', '1588-8585'], 광주은행: ['1588-3388', '1600-4000'],
   전북은행: ['1588-4477'], 제주은행: ['1588-0079'], 수협은행: ['1588-1515', '1644-1515'], 씨티은행: ['1588-7000', '1566-1000'],
-  신한카드: ['1544-7000', '1544-7200'], 삼성카드: ['1588-8700', '1588-8900'], 현대카드: ['1577-6000', '1577-6200'], 국민카드: ['1588-1688', '1588-1788'], 롯데카드: ['1588-8100', '1588-8300'],
+  한화생명: ['1588-6363'], 신한카드: ['1544-7000', '1544-7200'], 삼성카드: ['1588-8700', '1588-8900'], 현대카드: ['1577-6000', '1577-6200'], 국민카드: ['1588-1688', '1588-1788'], 롯데카드: ['1588-8100', '1588-8300'],
   우리카드: ['1588-9955', '1599-9955'], 하나카드: ['1800-1111', '1599-1133', '1800-2000'], 비씨카드: ['1588-4000', '1566-4000'], 농협카드: ['1644-4000'],
 };
 // 「banking.nonghyup.com」 같은 아래 주소는 회사 바탕 주소(nonghyup.com)로 넓혀 봄
@@ -125,13 +127,15 @@ export function findOrg(text, claimed) {
   for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=(은행)?[:：]?(?!0\\d{1,2}-\\d{3,4}-\\d{4}(?![\\d-]))(\\d{2,6}-\\d{2,6}-\\d|\\d{10,}))', 'g'), '#'); }
   // 「검찰 사칭 전화가 접수되었습니다」처럼 사칭을 조심하라며 이름만 든 기관은 문자를 보낸 곳이 아님(관리사무소·은행의 주의 안내를 그 기관 문자로 보지 않음)
   for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(을|를|이라며|이라고|으로|로)?(사칭|을사칭|를사칭)', 'g'), '#'); }
+  // 「운전면허증 지참」처럼 준비물로만 든 이름은 문자를 보낸 곳이 아님(렌터카 예약 문자를 도로교통공단 문자로 보지 않음, 12/09 처음 보는 시험 X088)
+  t2 = t2.replace(/운전면허증?(을|를)?(꼭)?(지참|소지|챙겨|사본|필요|원본)/g, '#');
   const hit = pool.find(([w]) => norm(w).length >= 2 && t2.includes(norm(w)));
   return hit ? hit[1] : null;
 }
 
 // 문자 갈래(앞에 있는 것이 먼저)
 // 투자 권유 낱말(코인노래방·코인 세탁 같은 생활 말은 뺌)
-export const INVEST = /(리딩방|고수익|수익률|원금 ?보장|코인(?! ?(노래|세탁|빨래|락커|로커|주차|정산))|주식 ?(정보|추천|종목)|상한가|급등 ?(예상 ?|임박 ?)?(주|종목)|수익 ?인증|종목 ?(\d+ ?개 ?)?(를 ?|을 ?)?(무료 ?)?(로 ?)?(공개|추천)|VIP ?(방|리딩|종목)|부업|재택 ?알바|투자 ?(정보|기회)|수익 ?(공유|나눔) ?방|종목[^\n]{0,8}공개|체험 ?금|투자 ?하면[^\n]{0,15}수익)/;
+export const INVEST = /(리딩방|고수익|수익률|원금 ?보장|수익 ?\d+ ?배|\d+ ?배 ?(수익|불려|벌)|코인(?! ?(노래|세탁|빨래|락커|로커|주차|정산))|주식 ?(정보|추천|종목)|상한가|급등 ?(예상 ?|임박 ?)?(주|종목)|수익 ?인증|종목 ?(\d+ ?개 ?)?(를 ?|을 ?)?(무료 ?)?(로 ?)?(공개|추천)|VIP ?(방|리딩|종목)|부업|재택 ?알바|투자 ?(정보|기회)|수익 ?(공유|나눔) ?방|종목[^\n]{0,8}공개|체험 ?금|투자 ?하면[^\n]{0,15}수익)/;
 export const KINDS = [
   ['가족·지인 사칭', /((엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|고모|나야|저예요).{0,30}(폰|휴대폰|핸드폰|액정|번호|유심).{0,15}(깨|고장|바꿨|바뀌|잃어|분실|수리|정지)|(엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|고모|나야|저예요|새 ?번호|번호 ?(바꿨|바뀌))[^\n]{0,40}이 번호로 (연락|문자|카톡)|대신 (결제|송금|입금))/],
   ['택배·배송', /(택배|배송|운송장|송장|주소지|주소 ?(불일치|오류|확인|불명)|부재|반송|보관 ?중|물품|도착 예정)/],
@@ -139,7 +143,7 @@ export const KINDS = [
   ['지원금·환급', /(지원금|보조금|바우처|장려금|소비 ?쿠폰|민생|환급금?|재난 ?지원|국민 ?지원|생활 ?안정)/],
   ['요금·미납', /(전기 ?요금|가스 ?요금|수도 ?요금|통신 ?요금|주차 ?요금|관리비|단전|단수|요금[^\n]{0,10}(미납|연체|체납)|미납 ?요금|(비용|수강료|학원비|회비|관리비)[^\n]{0,10}(미납|연체|체납|실패))/],
   ['중고거래', /(당근|번개장터|중고나라|중고 ?거래|안전 ?(결제|거래) ?(요청|링크|확인))/],
-  ['대출 권유', /(대환 ?대출|저금리 ?(대출|전환)|대출 ?(승인|가능|한도|상담|안내|신청|진행)|한도 ?(조회|상향)|정부 ?지원 ?대출|햇살론|신용 ?(등급|점수) ?(상향|올려))/],
+  ['대출 권유', /(급전|무서류|서류 ?없이 ?(당일|대출|입금)|대환 ?대출|저금리 ?(대출|전환)|대출 ?(승인|가능|한도|상담|안내|신청|진행)|한도 ?(조회|상향)|정부 ?지원 ?대출|햇살론|신용 ?(등급|점수) ?(상향|올려))/],
   ['카드·결제 승인', /(승인|결제|해외 ?(사용|결제)|카드 ?(발급|배송|도용)|본인 ?아닐 ?경우|명의 ?도용)/],
   ['건강보험·검진', /(건강 ?검진|건강 ?보험|검진 ?(결과|안내|대상)|국민연금)/],
   ['수사기관·법원', /(검찰|경찰|수사관|사건 ?번호|출석|법원|소환|금융감독원 ?직원|명의가 ?도용)/],
@@ -164,8 +168,8 @@ const KIND_HOW = {
   '투자·부업': '금융감독원 파인(fine.fss.or.kr)에서 제도권 금융회사인지 확인, 원금 보장·고수익 약속은 불법 금융의 흔한 꼴',
 };
 
-// 누구나 만들 수 있는 페이지 주소(오픈채팅·블로그·설문 등): 회사 주소여도 회사가 보낸 것이라는 뜻이 아님
-const USER_PAGES = ['open.kakao.com', 'pf.kakao.com', 'story.kakao.com', 'blog.naver.com', 'cafe.naver.com', 'form.naver.com', 'form.office.naver.com', 'office.naver.com', 'm.site.naver.com', 'site.naver.com', 'modoo.at', 'smartstore.naver.com', 'brand.naver.com', 'post.naver.com', 'in.naver.com', 'talk.naver.com', 'booking.naver.com', 'kin.naver.com', 'cafe.daum.net', 'blog.daum.net', 'brunch.co.kr', 'forms.office.com', 'typeform.com', 'tally.so', 'litt.ly', 'github.io', 'vercel.app', 'netlify.app', 'pages.dev', 'web.app', 'firebaseapp.com', 'wixsite.com', 'imweb.me', 'storage.googleapis.com', 'drive.google.com', 'tiktok.com', 'facebook.com', 'x.com', 'twitter.com', 'band.us', 'forms.gle', 'docs.google.com', 'sites.google.com', 'linktr.ee', 'notion.site', 'tistory.com', 'blogspot.com', 'instagram.com', 'youtube.com', 'youtu.be', 't.me', 'telegram.me'];
+// 누구나 만들 수 있는 페이지 주소(오픈채팅·블로그·설문·모바일 청첩장 등): 회사 주소여도 회사가 보낸 것이라는 뜻이 아님
+const USER_PAGES = ['barunsoncard.com', 'open.kakao.com', 'pf.kakao.com', 'story.kakao.com', 'blog.naver.com', 'cafe.naver.com', 'form.naver.com', 'form.office.naver.com', 'office.naver.com', 'm.site.naver.com', 'site.naver.com', 'modoo.at', 'smartstore.naver.com', 'brand.naver.com', 'post.naver.com', 'in.naver.com', 'talk.naver.com', 'booking.naver.com', 'kin.naver.com', 'cafe.daum.net', 'blog.daum.net', 'brunch.co.kr', 'forms.office.com', 'typeform.com', 'tally.so', 'litt.ly', 'github.io', 'vercel.app', 'netlify.app', 'pages.dev', 'web.app', 'firebaseapp.com', 'wixsite.com', 'imweb.me', 'storage.googleapis.com', 'drive.google.com', 'tiktok.com', 'facebook.com', 'x.com', 'twitter.com', 'band.us', 'forms.gle', 'docs.google.com', 'sites.google.com', 'linktr.ee', 'notion.site', 'tistory.com', 'blogspot.com', 'instagram.com', 'youtube.com', 'youtu.be', 't.me', 'telegram.me'];
 export const isUserPage = (h) => USER_PAGES.some((d) => under(h, d));
 
 // 주소 하나 판정
@@ -207,7 +211,7 @@ export function compareMessage(text, sender, claimed) {
   // 카드 결제 승인 문자의 가맹점 이름(「NETFLIX.COM USD 13.99」 「… NETFLIX.COM 누적 …」)은 누르는 주소가 아님: 대문자로만 쓰고 http·www·경로 없이 바로 뒤에 금액·누적·승인·날짜·시각 같은 승인 문자 낱말이 오거나 바로 앞이 금액이거나 줄이 끝나는 낱말은 주소로 세지 않음
   let merch = new Set();
   if (kind === '카드·결제 승인') {
-    merch = new Set((String(text || '').normalize('NFKC').match(/(?<![A-Za-z0-9./:@-])(?:[A-Z0-9-]+\.)+[A-Z]{2,12}(?![./A-Za-z0-9])(?=\s+(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩|[0-9][0-9,.]*\s*원|누적|승인|일시불|할부|취소|잔액|\d{1,2}[/.-]\d{1,2}|\d{1,2}:\d{2})|\s*$|(?<=(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩)\s*[0-9][0-9,.]*\s+(?:[A-Z0-9-]+\.)+[A-Z]{2,12}))/gm) || []).filter((w) => !/^WWW\./.test(w)).map((w) => w.toLowerCase()));
+    merch = new Set((String(text || '').normalize('NFKC').match(/(?<![A-Za-z0-9./:@-])(?:[A-Z0-9-]+\.)+[A-Z]{2,12}(?![A-Za-z0-9]|[./][A-Za-z0-9])(?=\s+(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩|[0-9][0-9,.]*\s*원|누적|승인|일시불|할부|취소|잔액|\d{1,2}[/.-]\d{1,2}|\d{1,2}:\d{2})|\s*$|(?<=(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩)\s*[0-9][0-9,.]*\s+(?:[A-Z0-9-]+\.)+[A-Z]{2,12}))/gm) || []).filter((w) => !/^WWW\./.test(w)).map((w) => w.toLowerCase()));
     hosts = hosts.filter((h) => !merch.has(h));
   }
   // 「진짜주소%2F…@가짜주소」: @ 앞 글은 꾸밈이고 실제로는 @ 뒤 주소로 감
