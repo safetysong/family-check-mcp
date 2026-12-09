@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.2' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.3' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -738,7 +738,6 @@ async function findBenefit(a, env) {
     if (!d.length) {
       const v = `【판정】 근거 없음(보조금24에서 지금 안내 중인 지원금 가운데 이름에 ${kq} 글자가 든 것이 없어요), 문자 링크로 신청하지 말고 정부24·보조금24에서 직접 찾아보세요`;
       text = head + `[결과: 없음] ${kq} 글자가 이름·목적에 들어간 서비스가 보조금24 목록에 없음, 끝난 일회성 지원금이거나 없는 지원금일 수 있음` +
-        `\n판정 문구: ${v}` +
         `\n결과의 뜻: 「없음」만으로는 사기로 정해지지 않음` +
         `\n이 목록으로 알 수 없는 것: 그 지원금이 실제로 있었던 제도인지, 지난 신청 기간(보조금24 목록은 지금 안내 중인 서비스만 실림), 지난 신청 기간이 「지금 신청」 주장의 판정 근거` + CLAIMS_RULE +
         benAns([v, '', '근거',
@@ -755,7 +754,6 @@ async function findBenefit(a, env) {
       const top = d.slice(0, 3);
       text = head + `[결과: ${how}에 ${kq} 글자가 든 서비스 ${m}건 중 ${d.length}건]\n` + d.map((x, i) =>
         `${i + 1}) ${q(x['서비스명'], 80)} | ${q(x['소관기관명'], 40)}\n   신청 기한: ${q(x['신청기한'], 80, '모름')} | 신청 방법: ${q(x['신청방법'], 80, '모름')} | 접수: ${q(x['접수기관'], 40, '모름')}\n   지원 내용: ${q(x['지원내용'], 150)}\n   대상: ${q(x['지원대상'], 120)}\n   문의: ${q(x['전화문의'], 40)} | 자세히: ${q(x['상세조회URL'], 200)}`).join('\n') +
-        `\n판정 문구: ${v}` +
         `\n판정 기준: 보조금24 안내가 공식 신청처와 기간, 문자 속 링크·기한이 이와 다르면 그 부분은 근거 없음` + CLAIMS_RULE +
         benAns([v, '', '근거',
           how === '서비스 이름' ? `- 보조금24(행정안전부) 서비스 이름에 ${kq} 글자가 든 안내가 ${m}건 있어요(${day} 조회). 아래는 앞의 ${top.length}건이에요.`
@@ -775,7 +773,7 @@ async function findBenefit(a, env) {
   } catch (e) {
     if (hit && Date.now() - hit.at < 24 * 3600 * 1000) return '[지금은 보조금24 조회가 안 돼 앞서 받은 답을 씀, 조회 시각은 아래 줄]\n' + hit.text;
     const v = '【판정】 확인 못 함(보조금24 조회가 지금 안 돼요), 정부24·보조금24에서 직접 찾아보세요';
-    return `[조회 실패] 보조금24 조회가 지금 안 됨(${q(e.message, 80)})\n이때 판정: 확인 못 함\n판정 문구: ${v}` +
+    return `[조회 실패] 보조금24 조회가 지금 안 됨(${q(e.message, 80)})\n이때 판정: 확인 못 함` +
       benAns([v, '', '할 일',
         `- 잠시 뒤 다시 물어보시거나, ${GOV24_LINE}에 직접 들어가 지원금 이름으로 찾아보세요.`,
         '- 그동안 문자·카톡 속 링크로는 신청하지 마세요.']);
