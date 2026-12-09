@@ -7,13 +7,13 @@ import HF from '../data/hf.json' with { type: 'json' };
 import REC_BACKUP from '../data/rec_backup.json' with { type: 'json' };
 import META from '../data/meta.json' with { type: 'json' };
 import FNCO from '../data/fnco.json' with { type: 'json' };
-import { checkImportIngredients } from './ingred.js';
+import { checkImportIngredients, ingredName, ingredHits } from './ingred.js';
 import { safeText, q, DATA_HEAD, plainText } from './safe.js';
 const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 씀
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.7.2' };
+const SERVER = { name: 'family-check', title: '직구·회수 먹거리 안전 검사 도구', version: '1.8.0' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -450,7 +450,9 @@ const restOk = (x, raw, itT) => {
 };
 async function checkProductList(a, env) {
   // 전각 글자(「Ｓｗａｎｓｏｎ」)는 보통 글자로 바꿔서 봄
-  const all = [].concat(a.items || []).map((s) => String(s || '').normalize('NFKC').trim().slice(0, 200)).filter(Boolean), items = all.slice(0, 30);
+  // 1.8.0: 줄 글 전체(200자 넘게 적힌 성분 글 포함)는 성분 대조에 씀
+  const allFull = [].concat(a.items || []).map((s) => String(s || '').normalize('NFKC').trim()).filter(Boolean);
+  const all = allFull.map((s) => s.slice(0, 200)), items = all.slice(0, 30);
   if (!items.length) return '[결과: 품목 없음] 확인할 제품 이름이 없음, items는 주문 내역이나 사진에서 읽은 제품 이름을 한 칸에 하나씩 받음(최대 30개)';
   const R = await recallLists(env);
   const hit = [], need = [], miss = [], fail = [];
@@ -618,14 +620,29 @@ async function checkProductList(a, env) {
     if (tail.length) need.push({ no, name, recs: tail, cutName: true }); else lose();
   }
   const n = items.length;
-  let t = `${scope(R)}\n[결과: 묶음 확인] 제품 ${n}개 중 회수·차단 대상 ${hit.length}개, 확인 필요 ${need.length}개, 기록 없음 ${miss.length}개\n` + (all.length > 30 ? `(받은 ${all.length}개 중 앞 30개만 확인함, 확인 안 한 품목: 31번부터 ${all.length - 30}개)\n` : '');
+  // 1.8.0: 줄마다 적힌 글 전체(제품 이름과 성분 글)를 성분표 대조(check_import_ingredients와 같은 함수, 식약처 지정 반입차단 성분 포함)에도 넣음
+  // 제품 기록 대조의 등급(대상·확인 필요·기록 없음)은 그대로 두고, 「차단 사유 성분」이 나온 줄만 따로 모아 셈(「Melatonin 3 mg 180 Veg Capsules」처럼 제품 이름 속 성분 낱말도)
+  const ing = [];
+  for (let i = 0; i < items.length; i++) {
+    let r = null; try { r = ingredHits(allFull[i].slice(0, 1500)); } catch (e) { r = null; }
+    if (!r || typeof r === 'string' || !r.hits.length) continue;
+    const seen = new Set(), L = [];
+    for (const h of r.hits) if (!seen.has(h.G)) { seen.add(h.G); L.push(h); }
+    ing.push({ no: i + 1, name: safeText(items[i], 60), L });
+  }
+  const ingHead = ing.length ? `, 성분이 걸린 줄 ${ing.length}개` : '';
+  const ingTxt = ing.length ? `\n■ 성분이 걸린 줄 ${ing.length}개(줄에 적힌 제품 이름·성분 글을 성분표 대조에 넣은 결과, 위의 회수·차단 대상·확인 필요·기록 없음과 따로 셈, 제품 자체가 차단 목록에 있다는 뜻은 아님)\n` +
+    ing.map((x) => `· ${x.no}번 「${x.name}」 성분: 차단 사유 성분 ${x.L.length}개(${x.L.slice(0, 6).map((h) => `${ingredName(h.G)}, ${h.ban ? `식약처 지정 반입차단 대상 원료·성분(지정일 ${h.ban.d}, 시행규칙 제44조의3제1항제${h.ban.ho}호)` : `이 성분을 사유로 반입이 막힌 직구 제품 기록 ${h.G.n.toLocaleString('en-US')}건`}, 표기 「${safeText(h.piece, 60)}」`).join(' / ')})`).join('\n') + '\n' : '';
+  let t = `${scope(R)}\n[결과: 묶음 확인] 제품 ${n}개 중 회수·차단 대상 ${hit.length}개, 확인 필요 ${need.length}개, 기록 없음 ${miss.length}개${ingHead}\n` + (all.length > 30 ? `(받은 ${all.length}개 중 앞 30개만 확인함, 확인 안 한 품목: 31번부터 ${all.length - 30}개)\n` : '');
   if (hit.length) t += `\n■ 회수·차단 대상 ${hit.length}개(제품마다 아래 기록 안에 할 일·반품 요청 글이 있음)\n` +
     hit.map((h) => `▶ ${h.no}번 「${h.name}」${h.byName ? ' (맞은 근거: 이름과 만든 곳이 같은 기록, 포장의 바코드·유통기한이 아래와 같은지는 확인 전)' : h.part ? ' (맞은 근거: 보낸 이름에 아래 기록의 이름과 만든 곳이 함께 들어 있음, 포장의 이름·바코드가 아래와 같은지는 확인 전)' : ''}\n` + h.recs.map(recordAnswer).join('\n')).join('\n\n') + '\n';
   if (need.length) t += `\n■ 확인 필요 ${need.length}개(이름이 비슷한 기록이 있음, 대상으로 정해지지 않음, 포장과 같은 후보인지는 기록번호·만든 곳·바코드로 가림)\n` +
     need.map((h) => `▶ ${h.no}번 「${h.name}」${h.same ? ' (맞은 근거: 이름이 글자 그대로 같은 기록 1건, 만든 곳은 확인 안 됨, 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상)' : h.rare ? ' (맞은 근거: 만든 곳이 같고 이름의 드문 낱말이 같은 기록, 나머지 이름은 달리 적혀 있어 같은 제품인지 확인 필요, 포장의 제품 이름·바코드가 아래와 같으면 그 기록번호의 대상)' : h.near ? ' (맞은 근거: 만든 곳이 같고 이름이 한두 글자만 다른 기록, 오타일 수 있음, 포장의 제품 이름이 아래와 같으면 회수·차단 대상)' : h.cjk ? ' (맞은 근거: 기록 이름의 한자·일본어 표기가 보낸 이름에 그대로 들어 있음, 만든 곳은 확인 안 됨, 포장의 만든 곳·바코드가 아래와 같으면 회수·차단 대상)' : h.cutName ? ' (맞은 근거: 보낸 이름이 중간에서 잘려 있고, 잘린 앞부분과 만든 곳이 같은 기록, 제품 이름 전체가 아래와 같은지 확인 필요)' : h.sound ? ' (맞은 근거: 영어 이름을 한글로 읽은 소리가 비슷한 기록, 같은 제품으로 들리지 않으면 기록 없음과 같음)' : h.weak ? ' (맞은 근거: 이름 일부만 비슷함, 상표나 제품 종류가 다르면 기록 없음과 같음)' : ''}\n` + h.recs.map((x) => '   - ' + recordLine(x)).join('\n')).join('\n') + '\n';
   if (fail.length) t += `\n■ 확인 못 함 ${fail.length}개(조회 중 오류, 다시 확인 필요): ` + fail.map((h) => `${h.no}번 「${h.name}」`).join(', ') + '\n';
   if (miss.length) t += `\n■ 기록 없음 ${miss.length}개: ` + miss.map((h) => `${h.no}번 「${h.name}」`).join(', ') + '\n';
-  t += `\n판정 문구: 【판정】 ${n}개 중 회수·차단 대상 ${hit.length}개, 확인 필요 ${need.length}개, 기록 없음 ${miss.length}개` +
+  t += ingTxt;
+  t += `\n판정 문구: 【판정】 ${n}개 중 회수·차단 대상 ${hit.length}개, 확인 필요 ${need.length}개, 기록 없음 ${miss.length}개${ingHead}` +
+    (ing.length ? `\n성분이 걸린 줄의 뜻: 제품 기록이 없어도 줄에 적힌 성분이 식약처 지정 반입차단 대상이거나 차단 사유 성분이라 통관에서 막힐 수 있음(줄마다 성분 이름·지정일)` : '') +
     `\n판정 문구의 숫자: 확인 필요 가운데 같은 제품이 아닌 것으로 본 품목은 기록 없음 숫자로 옮겨 셈` +
     `\n할 일(대상 제품마다 사용자에게 전할 내용): 드시지 않기, 산 곳에 반품·환불 요청(보낼 말은 그 기록 안의 반품 요청 문자)` +
     `\n날짜 확인: 회수 기록은 유통·소비기한이나 바코드가 포장과 같을 때 대상, 같은 이름이라도 날짜가 다르면 대상이 아닐 수 있음` +
