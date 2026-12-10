@@ -24,6 +24,14 @@ function unfold(s) {
 export const HOST_LIMIT = 30;
 const FILE_EXT = new Set('pdf jpg jpeg png gif bmp webp heic hwp hwpx doc docx xls xlsx ppt pptx zip rar 7z txt csv mp4 mp3 mov avi wav'.split(' '));
 const KNOWN_TLD = new Set(('kr 한국 com net org biz info xyz top site shop store link click me io cc ly gl do gd co to app vip online club live pro icu cn sbs cfd bond cyou fun win buzz work life space tech website today world cloud page dev asia tk ml ga cf gq ru hk jp vn us tw ph bz so ws id ad cam mobi one services support help center rest bar lol mom pw su uk de fr in sg my th au ca eu ai tv fm im ms la cx gg st ink news blog').trim().split(' '));
+const addrShape = (labels) => {
+  const body = labels.slice(0, -1);
+  const sld = body[body.length - 1];
+  if (!body.every((x) => /^[a-z0-9-]+$/.test(x))) return false;
+  if (/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(sld) && sld.length >= 4) return true;
+  if (/^[a-z][a-z0-9]{2,}$/.test(sld) && /\d/.test(sld)) return true;
+  return body.length >= 2 && body.every((x) => x.length >= 2) && !/^(mr|mrs|ms|dr|prof|jr|sr|co|inc|ltd|vol|no|ver|fig|p|pp)$/.test(body[0]);
+};
 export function findHosts(text, atOut) {
   const t = unfold(text);
   const out = [];
@@ -40,7 +48,8 @@ export function findHosts(text, atOut) {
     if (FILE_EXT.has(tld)) return;
     // 영어 호칭(「Mr. Kim」「Dr. Lee」)을 띄어 쓴 주소로 이어 붙인 것은 주소가 아님(12/09 처음 보는 시험 AG018)
     if (labels.length === 2 && /^(mr|mrs|ms|dr|prof|jr|sr)$/.test(labels[0]) && !/^(com|net|org|kr|co|io|me|xyz|top|cc)$/.test(tld)) return;
-    if (!loose && !KNOWN_TLD.has(tld)) return;
+    // 사기 문자는 새 끝말(.hair·.lat·.quest 등)을 계속 바꿔 쓰므로 끝말 목록에 없어도 주소 모양이 뚜렷하면 주소로 봄(12/10 14판 「obit-family-2026.example」): 끝말 앞 마디가 영어로 시작하고 붙임표(-)나 숫자가 섞였거나(「cj-delivery」「kb24」), 두 글자 넘는 마디가 둘 넘게 이어진 꼴(「secure.kbstar.lat」), 「Co.Ltd」「J.K.Rowling」「2kg.ea」 같은 낱말 줄임·단위는 이 모양이 아님
+    if (!loose && !KNOWN_TLD.has(tld) && !addrShape(labels)) return;
     // 「1.5kg」「v1.2」 같은 숫자 앞마디는 주소가 아님
     if (/^[0-9.]+$/.test(labels.slice(0, -1).join('.'))) return;
     if (!out.includes(h)) out.push(h);
@@ -93,7 +102,7 @@ const domOf = (u) => String(u || '').toLowerCase().replace(/^https?:\/\//, '').r
 // 금융회사 공식 누리집(금융위원회 자료에서), 흔한 낱말(하나·우리·국민)과 겹치는 줄임말은 넣지 않음
 // 금융위원회 자료에 누리집 칸이 비어 있는 회사(각 회사 누리집에서 확인)
 // 자료 밖에서 실제로 쓰는 주소(12/09 접속해 확인): 삼성카드 samsungcard.com
-const EXTRA_URL = { 카카오뱅크: ['kakaobank.com'], 삼성카드: ['samsungcard.com'], 하나은행: ['kebhana.com'], 기업은행: ['ibk.co.kr'], 케이뱅크: ['kbanknow.com'], 현대카드: ['hyundaicard.com'], 국민카드: ['kbcard.com'], 국민은행: ['kbstar.com'] };
+const EXTRA_URL = { 한국투자증권: ['koreainvestment.com'], 카카오뱅크: ['kakaobank.com'], 삼성카드: ['samsungcard.com'], 하나은행: ['kebhana.com'], 기업은행: ['ibk.co.kr'], 케이뱅크: ['kbanknow.com'], 현대카드: ['hyundaicard.com'], 국민카드: ['kbcard.com'], 국민은행: ['kbstar.com'] };
 // 고객센터 번호(12/09 각 회사 누리집에서 확인), 금융위원회 자료에는 본점 번호만 있음
 const EXTRA_TEL = {
   국민은행: ['1588-9999', '1599-9999', '1644-9999'], 신한은행: ['1599-8000', '1577-8000', '1544-8000'], 우리은행: ['1588-5000', '1599-5000', '1533-5000'],
@@ -102,12 +111,18 @@ const EXTRA_TEL = {
   전북은행: ['1588-4477'], 제주은행: ['1588-0079'], 수협은행: ['1588-1515', '1644-1515'], 씨티은행: ['1588-7000', '1566-1000'],
   한화생명: ['1588-6363'], 교보생명: ['1588-1001'], 신한카드: ['1544-7000', '1544-7200'], 삼성카드: ['1588-8700', '1588-8900'], 현대카드: ['1577-6000', '1577-6200'], 국민카드: ['1588-1688', '1588-1788'], 롯데카드: ['1588-8100', '1588-8300'],
   우리카드: ['1588-9955', '1599-9955'], 하나카드: ['1800-1111', '1599-1133', '1800-2000'], 비씨카드: ['1588-4000', '1566-4000'], 농협카드: ['1644-4000'],
+  // 증권사 고객센터(12/11 각 회사 누리집 고객센터 안내에서 확인), 금융위원회 자료에 없는 증권사는 data/official.json 금융 갈래에 누리집·번호를 함께 둠(은행·카드·보험만 있고 증권사 갈래가 빠져 있어, 「[신한투자증권]」 문자가 유안타증권 대표 번호 1588-2600에서 온 것을 남의 번호로 가리지 못함, 12/11 정답맞춤 「31판3」)
+  미래에셋증권: ['1588-6800'], 삼성증권: ['1588-2323', '1577-4100'], 한국투자증권: ['1544-5000', '1588-0012'], 키움증권: ['1544-9000', '1544-9911'],
 };
 // 「banking.nonghyup.com」 같은 아래 주소는 회사 바탕 주소(nonghyup.com)로 넓혀 봄
 // 등록 단위(누가 산 주소인지) 가르기: .kr 아래 2단계 끝말(co·or·go…)과 지역 끝말(seoul.kr·busan.kr…, 한국인터넷진흥원 지역 도메인)은 끝말이지 이름이 아님(12/10 9판 서울아산병원 amc.seoul.kr을 서울시 흉내로 봄)
 const KR_ZONE = /^(co|or|go|ac|ne|re|pe|hs|ms|es|sc|kg|mil|seoul|busan|daegu|incheon|gwangju|daejeon|ulsan|sejong|gyeonggi|gangwon|chungbuk|chungnam|jeonbuk|jeonnam|gyeongbuk|gyeongnam|jeju)$/;
 const baseDom = (d) => { const p = d.split('.'); const zone = p.length > 2 && (/^(co|or|go|ac|ne|re|pe)$/.test(p[p.length - 2]) || (p[p.length - 1] === 'kr' && KR_ZONE.test(p[p.length - 2]))); return p.length > 2 && !zone ? p.slice(-2).join('.') : p.length > 3 || (zone && p.length === 3) ? p.slice(-3).join('.') : d; };
 // 주소에서 끝말을 뺀, 주소를 산 사람이 고른 부분(흉내 낸 이름은 여기서만 찾음)
+// 문자에 회사 이름이 없을 때 주소 속 회사 이름 찾기: 붙임표·점으로 나눈 낱말 하나 안에 있거나(coupangsale), 낱말 경계에서 딱 맞게 이어질 때(jeju-air)만 셈, 「jeju-airdeal」처럼 지명 jeju와 일반 낱말 airdeal이 붙임표 너머로 우연히 jejuair가 되는 것은 흉내로 보지 않음(12/11 17판 J3638 다시 채점)
+// 지자체(이름이 시·도·군·구로 끝나고 주소가 모두 go.kr): 주소 이름이 곧 지명
+const placeOrg = (o) => /(시|도|군|구)$/.test(o.이름) && o.주소.length > 0 && o.주소.every((d) => /\.go\.kr$/.test(d));
+const stemFits = (h, s) => { const b = baseDom(h); const sfx = b.split('.').slice(1).join('.'); const toks = h.slice(0, h.length - sfx.length - 1).split(/[-.]/).filter(Boolean); if (toks.some((t) => t.includes(s))) return true; for (let i = 0; i < toks.length; i++) { let j = ''; for (let k = i; k < toks.length; k++) { j += toks[k]; if (j === s) return true; if (j.length >= s.length) break; } } return false; };
 const ownPart = (h) => { const b = baseDom(h); const sfx = b.split('.').slice(1).join('.'); return h.slice(0, h.length - sfx.length - 1).replace(/[-.]/g, ''); };
 const ALIAS = { 국민카드: ['KB국민카드'], 국민은행: ['KB국민은행', 'KB국민'], 농협은행: ['NH농협은행', 'NH농협', '농협'], 비씨카드: ['BC카드', '비씨'], 기업은행: ['IBK기업은행', 'IBK'], 하나은행: ['KEB하나은행'], 카카오뱅크: ['카뱅'], 아이엠뱅크: ['iM뱅크'], 신한카드: ['신한 카드'] };
 function fncoOrgs() {
@@ -133,6 +148,8 @@ export function findOrg(text, claimed) {
   for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(을|를|이라며|이라고|으로|로)?(사칭|을사칭|를사칭)', 'g'), '#'); }
   // 「운전면허증 지참」처럼 준비물로만 든 이름은 문자를 보낸 곳이 아님(렌터카 예약 문자를 도로교통공단 문자로 보지 않음, 12/09 처음 보는 시험 X088)
   t2 = t2.replace(/운전면허증?(을|를)?(꼭)?(지참|소지|챙겨|사본|필요|원본)/g, '#');
+  // 「[무료강의] 초보도 바로 따라 하는 스마트스토어 해외구매대행 무료 강의」처럼 맨 앞 머리표가 강의·세미나 갈래뿐이고 회사 이름이 강의 주제로만 나오면 그 회사가 보낸 문자가 아님(강의 주제의 「스마트스토어」를 네이버 문자로 보지 않음, 12/11 정답맞춤 강의2 K2641·K2841), 「○○ 주최·주관」처럼 연 곳으로 밝히면 그대로
+  if (/^\s*(\[(web발신|국외발신|국제발신)\]\s*)?[\[(<【]?\s*(무료\s*)?(세미나|특강|강의|강연|설명회|강좌|클래스|웨비나)/i.test(String(text || '').normalize('NFKC'))) for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![^.!?]{0,20}(주최|주관|에서(드리|알려|안내|진행|개최|준비)))(?=[^.!?]{0,25}(강의|특강|세미나|강좌|클래스|웨비나|설명회|교육))', 'g'), '#'); }
   // 「[건강보험심사평가원]」 안의 「건강보험」처럼 부르는 말 뒤에 글자가 더 붙어 공단·공사·○○원 같은 다른 기관 이름이 되고 그 이름이 이 기관의 이름이 아니면 이 기관이 아님(목록에 없는 기관을 이름이 겹치는 다른 기관으로 보고 「공식 주소 아님」으로 판정하지 않게, 12/10 6판 처음 채점)
   const raw = String(text || '').normalize('NFKC');
   const SUFFIX = /(평가원|연구원|진흥원|개발원|관리원|정보원|공사|공단|재단|협회|위원회|조합|연맹|학회)$/;
@@ -142,9 +159,13 @@ export function findOrg(text, claimed) {
   // 문자 맨 앞 머리표(「[Web발신]」「(광고)」 같은 표시는 건너뜀)는 보낸 곳이 스스로 밝힌 이름이라, 거기 기관 이름이 있으면 본문에 나온 가게·다른 기관 이름보다 먼저 씀(「[현대카드] … 승인(GS25)」을 GS25 문자로 보지 않음, 12/10 8판 처음 채점)
   const tags = [...raw.matchAll(/[\[【〔<(]([^\]】〕>)\n]{1,24})[\]】〕>)]/g)].filter((m) => !/^\s*(web\s*발신|국외\s*발신|국제\s*발신|해외\s*발신|광고|ad)\s*$/i.test(m[1]));
   const head = tags.length && raw.slice(0, tags[0].index).replace(/[\[【〔<(]\s*(web\s*발신|국외\s*발신|국제\s*발신|해외\s*발신|광고|ad)\s*[\]】〕>)]/gi, '').trim() === '' ? norm(tags[0][1]) : '';
-  const headHit = head && pool.find(([w, o]) => norm(w).length >= 2 && head.includes(norm(w)) && t2.includes(norm(w)) && !otherOrg(w, o));
+  // 「롯데하이마트」 안의 「이마트」처럼 부르는 말 바로 앞에 한글이 붙어 더 긴 다른 이름의 일부일 뿐이면 그 기관이 아님(띄어 쓴 「고객님의 국민은행」·「(주)카카오」는 그대로, 12/10 13판 하이마트 광고를 이마트 문자로 봄)
+  const glued = (w) => { const re = new RegExp(String(w).normalize('NFKC').replace(/\s/g, '').split('').map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'gi'); const ms = [...raw.matchAll(re)]; return ms.length > 0 && ms.every((m) => m.index > 0 && /[가-힣]/.test(raw[m.index - 1])); };
+  // 「수원지방법원」「강남경찰서」처럼 지역 이름이 붙는 공공기관(공식 주소가 go.kr·or.kr 같은 공공 끝말)은 그대로 둠, 회사 이름에만 씀
+  const privOrg = (o) => o.주소.length > 0 && !o.주소.some((d) => /(\.(go|or|ac|re|mil)\.kr|\.gov\.kr|^gov\.kr)$/.test(d));
+  const headHit = head && pool.find(([w, o]) => norm(w).length >= 2 && head.includes(norm(w)) && t2.includes(norm(w)) && !otherOrg(w, o) && !(privOrg(o) && glued(w)));
   if (headHit) return headHit[1];
-  const hit = pool.find(([w, o]) => norm(w).length >= 2 && t2.includes(norm(w)) && !otherOrg(w, o));
+  const hit = pool.find(([w, o]) => norm(w).length >= 2 && t2.includes(norm(w)) && !otherOrg(w, o) && !(privOrg(o) && glued(w)));
   return hit ? hit[1] : null;
 }
 
@@ -152,17 +173,20 @@ export function findOrg(text, claimed) {
 // 투자 권유 낱말(코인노래방·코인 세탁 같은 생활 말은 뺌)
 export const INVEST = /(리딩방|고수익|수익률|원금 ?보장|수익 ?\d+ ?배|\d+ ?배 ?(수익|불려|벌)|코인(?! ?(노래|세탁|빨래|락커|로커|주차|정산))|주식 ?(정보|추천|종목)|상한가|급등 ?(예상 ?|임박 ?)?(주|종목)|수익 ?인증|종목 ?(\d+ ?개 ?)?(를 ?|을 ?)?(무료 ?)?(로 ?)?(공개|추천)|VIP ?(방|리딩|종목)|부업|재택 ?알바|투자 ?(정보|기회)|수익 ?(공유|나눔) ?방|종목[^\n]{0,8}공개|체험 ?금|투자 ?하면[^\n]{0,15}수익)/;
 export const KINDS = [
-  ['가족·지인 사칭', /((엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|고모|나야|저예요).{0,30}(폰|휴대폰|핸드폰|액정|번호|유심).{0,15}(깨|고장|바꿨|바뀌|잃어|분실|수리|정지)|(엄마|아빠|어머니|아버지|딸|아들|이모|삼촌|고모|나야|저예요|새 ?번호|번호 ?(바꿨|바뀌))[^\n]{0,40}이 번호로 (연락|문자|카톡)|대신 (결제|송금|입금))/],
+  ['가족·지인 사칭', /((엄마|아빠|어머니|아버지|할머니|할아버지|손주|손녀|손자|누나|언니|오빠|동생|딸|아들|이모|삼촌|고모|나야|저예요).{0,30}(폰|휴대폰|핸드폰|액정|번호|유심).{0,15}(깨|고장|바꿨|바뀌|잃어|분실|수리|정지)|(엄마|아빠|어머니|아버지|할머니|할아버지|손주|손녀|손자|누나|언니|오빠|동생|딸|아들|이모|삼촌|고모|나야|저예요|새 ?번호|번호 ?(바꿨|바뀌))[^\n]{0,40}이 번호로 (연락|문자|카톡)|대신 (결제|송금|입금))/],
   // 「물품」만으로는 택배로 보지 않음(「당근 거래하신 물품 입금 확인」은 중고거래), 도착·보관·배송처럼 배송 뜻이 붙을 때만(12/10 8판 G7008)
-  ['택배·배송', /(택배|배송|운송장|송장|주소지|주소 ?(불일치|오류|확인|불명)|부재|반송|보관 ?중|물품 ?(이 ?|을 ?|의 ?)?(도착|보관|배송|반송|수령|인수|발송|픽업)|도착 예정)/],
+  // 광고의 「무료배송」 「배송비 무료」는 혜택 문구지 배송 안내가 아님(12/11 18판 J4150 명절 선물 광고를 택배 안내로 봄), 반송·주소 오류 같은 말이 있으면 그대로 택배·배송
+  ['택배·배송', /(택배|(?<!무료\s?)배송(?!\s?비\s?(무료|0원|없))|운송장|송장|주소지|주소 ?(불일치|오류|확인|불명)|부재|반송|보관 ?중|물품 ?(이 ?|을 ?|의 ?)?(도착|보관|배송|반송|수령|인수|발송|픽업)|도착 예정)/],
   ['과태료·통행료', /(과태료|범칙금|교통 ?(법규 ?)?위반|신호 ?위반|속도 ?위반|주정차|통행료|하이패스)/],
   ['지원금·환급', /(지원금|보조금|바우처|장려금|소비 ?쿠폰|민생|환급금?|재난 ?지원|국민 ?지원|생활 ?안정)/],
   ['요금·미납', /(전기 ?요금|가스 ?요금|수도 ?요금|통신 ?요금|주차 ?요금|관리비|단전|단수|요금[^\n]{0,10}(미납|연체|체납)|미납 ?요금|(비용|수강료|학원비|회비|관리비)[^\n]{0,10}(미납|연체|체납|실패))/],
   ['중고거래', /(당근|번개장터|중고나라|중고 ?거래|안전 ?(결제|거래) ?(요청|링크|확인))/],
-  ['대출 권유', /(급전|무서류|서류 ?없이 ?(당일|대출|입금)|대환 ?대출|저금리 ?(대출|전환)|대출 ?(승인|가능|한도|상담|안내|신청|진행)|한도 ?(조회|상향)|정부 ?지원 ?대출|햇살론|신용 ?(등급|점수) ?(상향|올려))/],
-  ['카드·결제 승인', /(승인|결제|해외 ?(사용|결제)|카드 ?(발급|배송|도용)|본인 ?아닐 ?경우|명의 ?도용)/],
+  // 「한도 조회·상향」은 빌리는 돈(대출·신용·카드) 한도일 때만 대출 권유, 앞에 받는 혜택 낱말(지원·훈련비·할인·세액공제·적립·바우처 등)이 붙으면 그 혜택을 얼마나 받는지 보는 말(12/11 32판 J0080 「국민내일배움카드 훈련비 지원 한도 조회」, 모든 회차 같은 꼴 할인·세액공제·지원 한도 3개 정답 모두 N)
+  ['대출 권유', /(급전|무서류|서류 ?없이 ?(당일|대출|입금)|대환 ?대출|저금리 ?(대출|전환)|대출 ?(승인|가능|한도|상담|안내|신청|진행)|(?<!(보장|보상|보험|지원|훈련비|할인|공제|적립|포인트|바우처|혜택|멤버십)\s?)한도 ?(조회|상향)|정부 ?지원 ?대출|햇살론|신용 ?(등급|점수) ?(상향|올려))/],
+  ['카드·결제 승인', /(승인|(?<!선\s?)결제|해외 ?(사용|결제)|카드 ?(발급|배송|도용)|본인 ?아닐 ?경우|명의 ?도용)/],
   ['건강보험·검진', /(건강 ?검진|건강 ?보험|검진 ?(결과|안내|대상)|국민연금)/],
-  ['수사기관·법원', /(검찰|경찰|수사관|사건 ?번호|출석|법원|소환|금융감독원 ?직원|명의가 ?도용)/],
+  // 「출석」만으로는 수사기관이 아님: 앱·게임·학교의 「출석 체크·출석 보상」이 흔함, 수사기관 꼴은 「출석 요구(서)·출석하셔야·출석 바랍니다·출석 일시」(12/11 바꿔 쓰기 V19_20 「[카카오게임즈] 출석 보상」을 경찰 문자로 봄)
+  ['수사기관·법원', /(검찰|경찰|수사관|사건 ?번호|출석 ?(요구|요청|통지|명령|일자|일시|장소|여부)|출석 ?(하|해) ?(시|셔|셔야|야|여야|주|라|십)|출석 ?바랍|법원|소환|금융감독원 ?직원|명의가 ?도용)/],
   ['경조사 초대', /(청\s*첩\s*장|모\s*바\s*일\s*(초\s*대\s*장|청\s*첩)|부\s*고|訃|부\s*의\s*금|별\s*세|돌\s*잔\s*치|결\s*혼\s*식|장\s*례\s*식\s*장|[모부]\s*친\s*상|빈\s*소\s*(안내|는|:)|발\s*인)/],
   ['투자·부업', INVEST],
 ];
@@ -228,10 +252,53 @@ export async function lookupAges(hosts, ms = 2500) {
     } catch { /* 시간 넘김·연결 실패는 판정에 안 씀 */ }
   }));
 }
+// 등록자가 돈 받고 주인을 가려 주는 대리 등록 서비스인지(「Super Privacy Service LTD c/o Dynadot」「Domains By Proxy」), 법에 따라 가린 「REDACTED FOR PRIVACY」와 국내 대행사의 「Whois Domain Admin.」은 대리 등록 서비스가 아니라 뺌
+const PROXY = /(privacy|proxy)\s*(service|protect|guard)|domains?\s*by\s*proxy|whois\s*guard|withheld\s*for\s*privacy|privacy\s*guardian|contact\s*privacy|\bc\/o\b/i;
+// .com·.net 주소의 등록자 이름을 등록 대행사의 공개 등록 정보(RDAP)에서 한 번 더 물어 가림 여부를 남김(등록일을 이미 아는 주소만, 2.5초 넘으면 건너뜀)
+export async function lookupOwners(hosts, ms = 2500) {
+  const doms = [...new Set(hosts.map((h) => baseDom(h)))].filter((d) => /\.(com|net)$/.test(d) && AGE.get(d)?.날 && !('가림' in AGE.get(d))).slice(0, 3);
+  await Promise.all(doms.map(async (d) => {
+    try {
+      const base = await rdapBase(d.split('.').pop(), ms);
+      if (!base) return;
+      const r = await fetch(`${base}domain/${d}`, { signal: AbortSignal.timeout(ms), headers: { accept: 'application/rdap+json' } });
+      if (!r.ok) return;
+      const j = await r.json();
+      const link = (j.links || []).find((l) => l.rel === 'related' && /^https:/.test(l.href || '') && !String(l.href).startsWith(base))?.href;
+      if (!link) return;
+      const r2 = await fetch(link, { signal: AbortSignal.timeout(ms), headers: { accept: 'application/rdap+json' } });
+      if (!r2.ok) return;
+      const k = await r2.json();
+      const who = (k.entities || []).find((e) => (e.roles || []).includes('registrant'));
+      const name = (who?.vcardArray?.[1] || []).filter((x) => x[0] === 'org' || x[0] === 'fn').map((x) => String(x[3])).join(' ');
+      AGE.set(d, { ...AGE.get(d), 가림: PROXY.test(name) });
+    } catch { /* 시간 넘김·연결 실패는 판정에 안 씀 */ }
+  }));
+}
+export const ownerHidden = (h) => !!AGE.get(baseDom(h))?.가림;
 // 등록한 날부터 지난 날수(모르면 null)
 export const ageDays = (h, now = Date.now()) => { const a = AGE.get(baseDom(h)); return a?.날 ? Math.floor((now - Date.parse(a.날)) / 86400000) : null; };
 // 오래 쓴 주소로 믿을 수 있는지: 3년 넘었고, 멈추거나 판매 장터에 걸리지 않았고, 최근 1년 안에 주인이 옮겨지지 않음
 export const longUsed = (h, now = Date.now()) => { const a = AGE.get(baseDom(h)); const days = ageDays(h, now); return days !== null && days >= OLD_DAYS && !a.멈춤 && !a.주차 && !(a.옮김 && now - Date.parse(a.옮김) < 365 * 86400000); };
+
+// 공식 이름의 글자 한두 개를 빼거나 바꾼 주소(lguplus를 lplus로, naver를 navr로): 문자가 회사 이름을 밝히지 않았을 때 목록 회사 이름과 견주는 데 씀(아래 목록 밖 주소 줄), 문자가 밝힌 회사와 견줄 때는 새 주소만 흉내로 보고 3년 넘게 같은 주인이 쓴 주소는 「그 회사 것인지 문자만으로 모르는 묵은 주소」로 봄(12/11 정답맞춤 「근접오래」: lplus.co.kr(2000년 등록, LG U+ 이름은 2010년부터)·suhyup-bank.co.kr 할 일 없는 안내 6개를 서버 답 못 보는 AI 둘 모두 C-1, 13판 때 G3054를 S로 두고 이 줄로 막았던 것을 바꿈)
+const editDist = (a, b) => { const m = a.length, n = b.length; let prev = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; } return prev[n]; };
+// 공식 이름을 통째로 품은 주소(emart24·kyobobook·kakaomobility, 계열사·다른 상표)와 앞 회사 머리글만 뗀 주소(lguplus의 uplus)는 글자를 틀리게 쓴 꼴이 아니라서 뺌
+const nearMiss = (h, stems) => { const own = baseDom(h).split('.')[0].replace(/-/g, ''); return stems.some((s) => s.length >= 4 && own !== s && !own.includes(s) && !(own.length >= 4 && s.endsWith(own)) && editDist(own, s) <= (s.length >= 7 ? 2 : 1)); };
+let STEMS_ALL = null;
+const ALL_STEMS = () => (STEMS_ALL ||= [...new Set(ORGS.flatMap((o) => o.주소.map((d) => d.split('.')[0])).filter((x) => x.length >= 5))]);
+
+// 읽기 AI가 원래 아는 공식 주소(reader_site)와 문자 속 주소 대조: 공식 목록에 다 적을 수 없는 회사(오늘의집·새마을금고 등)는 모델이 아는 주소를 받고, 글자 하나까지 맞대는 일은 서버가 함(모델은 이름·주소를 잘 기억하지만 ohou.se와 ohous.kr처럼 글자 하나 다른 것은 잘 못 가림)
+// 모델이 문자 속 주소를 그대로 옮겨 적는 실수에 속지 않게, 「같음」은 3년 넘게 같은 주인이 쓴 주소일 때만, 「흉내」는 오래 쓴 주소가 아닐 때만 셈(흉내 낸 사기 주소는 보통 만든 지 며칠~몇 주, 12/11 20판 J6113·J6126·J6319)
+export const cleanSites = (v) => [...new Set((Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,\s]+/) : []).map((d) => String(d || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/^www\./, '').split(/[/?#\s]/)[0].replace(/\.$/, '')).filter((d) => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(d) && d.length <= 60))].slice(0, 5);
+export function readerSiteJudge(h, sites) {
+  if (!sites.length || isUserPage(h) || SHORT_HOSTS.some((s) => under(h, s)) || /^[\d.]+$/.test(h)) return null;
+  const same = sites.find((d) => under(h, d));
+  if (same) return longUsed(h) ? { 등급: '같음', 주소: same } : null;
+  if (longUsed(h)) return null;
+  const hit = sites.find((d) => { const st = baseDom(d).split('.')[0].replace(/-/g, ''); return st.length >= 4 && (stemFits(h, st) || nearMiss(h, [st])); });
+  return hit ? { 등급: '흉내', 주소: hit } : null;
+}
 
 // 주소 하나 판정
 function judgeHost(h, org, text) {
@@ -256,21 +323,32 @@ function judgeHost(h, org, text) {
     // 정부(go.kr·gov.kr)·연구기관·대학·군·비영리 법인(re·ac·mil·or.kr) 끝말은 그 기관만 받을 수 있어 사기꾼이 흉내 낸 주소를 만들 수 없음, 공식 목록과 이름이 비슷해도(epostbank.go.kr) 흉내로 보지 않고 「목록에 없는 기관 주소」로 봄(12/10 11판 우체국금융·장기요양보험)
     if (/(?:^|\.)go\.kr$|^(?:.+\.)?gov\.kr$/.test(h)) return { 등급: '모름', 정부: true, 글: `정부 주소(go.kr·gov.kr)지만 ${org.이름} 공식 목록에는 없음(${owner ? owner.이름 + ' 주소' : '어느 기관 주소인지 확인 못 함'})` };
     if (/\.(re|ac|mil|or)\.kr$/.test(h) && !owner) return { 등급: '모름', 공공: true, 글: `연구기관·대학·군·비영리 법인만 받는 끝말(.${h.split('.').slice(-2).join('.')}) 주소지만 ${org.이름} 공식 목록에는 없음` };
-    const stems = org.주소.map((d) => d.split('.')[0]).filter((s) => s.length >= 4);
+    // 공식 주소 이름의 붙임표는 떼고 견줌(ownPart도 붙임표를 뗌, suhyup-bank.com과 suhyup-bank.co.kr이 같은 이름인데 다른 이름으로 갈리던 것, 12/11 근접오래 J6148)
+    const stems = org.주소.map((d) => d.split('.')[0].replace(/-/g, '')).filter((s) => s.length >= 4);
     // 회사 이름 그대로에 끝말만 다른 주소(kyobo.com과 kyobo.co.kr)가 만든 지 3년 넘었으면 흉내 낸 새 주소가 아니라 같은 이름을 오래 쓴 주소로 봄(흉내 낸 사기 주소는 새로 만든 것)
     const days = ageDays(h);
-    if (longUsed(h) && stems.some((s) => ownPart(h) === s)) return { 등급: '모름', 오래: true, 글: `${org.이름} 공식 목록(${org.주소.join(', ')})에는 없지만 같은 이름으로 ${Math.floor(days / 365)}년 전에 등록해 오래 쓴 주소(흉내 낸 새 주소가 아님)` };
-    if (stems.some((s) => ownPart(h).includes(s))) return { 등급: '흉내', 글: `${org.이름} 공식 주소(${org.주소.join(', ')})를 흉내 낸 다른 주소` };
+    if (longUsed(h) && stems.some((s) => ownPart(h) === s)) return { 등급: '모름', 오래: true, 같은이름: true, 글: `${org.이름} 공식 목록(${org.주소.join(', ')})에는 없지만 같은 이름으로 ${Math.floor(days / 365)}년 전에 등록해 오래 쓴 주소(흉내 낸 새 주소가 아님)` };
+    // 회사 이름 앞뒤에 영어 낱말만 붙인 주소(kakaogames·kyobobook, 붙임표·숫자 없음)가 3년 넘게 멈추거나 팔리지 않고 같은 주인으로 쓰였으면 그 회사·계열사가 오래 쓴 주소로 봄: 흉내 낸 사기 주소는 새로 만들고, 남이 묵혀 둔 주소는 주차·멈춤·주인 바뀜으로 longUsed에서 걸러짐(12/11 18판 J0235 「[카카오게임즈] … kakaogames.com」을 카카오 흉내로 봄)
+    const lbl = baseDom(h).split('.')[0];
+    if (longUsed(h) && /^[a-z]+$/.test(lbl) && stems.some((s) => s.length >= 4 && lbl !== s && (lbl.startsWith(s) || lbl.endsWith(s)) && lbl.length - s.length >= 3)) return { 등급: '모름', 오래: true, 낱말: true, 글: `${org.이름} 공식 목록(${org.주소.join(', ')})에는 없지만 ${org.이름} 이름에 낱말을 붙인 주소로 ${Math.floor(days / 365)}년 전에 등록해 같은 주인이 오래 쓴 주소(계열사·다른 상표 주소일 수 있음, 흉내 낸 새 주소가 아님)` };
+    // 흉내 낸 사기 주소는 보통 새로 만든 주소라, 이름이 겹치거나(kyobobook과 kyobo, emart24와 emart) 공식 목록에 없는 주소라도 3년 넘게 쓴 주소면 「묵은 주소」로 표시하고, 하라는 일·수법이 없는 조용한 안내일 때만 사기 까닭으로 세지 않음(목록에 모든 회사 주소를 적을 수 없어서, 12/10 13판 처음 채점: 교보문고·이마트24·카카오T·로드플러스)
+    const oldNote = longUsed(h) ? `, 다만 ${Math.floor(days / 365)}년 전에 등록해 오래 쓴 주소(흉내 낸 사기 주소는 보통 만든 지 며칠~몇 주)` : '';
+    if (stems.some((s) => ownPart(h).includes(s))) return oldNote ? { 등급: '흉내', 묵은: true, 글: `${org.이름} 공식 주소(${org.주소.join(', ')})와 이름이 겹치는 다른 주소${oldNote}` } : { 등급: '흉내', 글: `${org.이름} 공식 주소(${org.주소.join(', ')})를 흉내 낸 다른 주소` };
     if (front) return front;
-    return { 등급: '다름', 글: `${org.이름} 공식 주소(${org.주소.join(', ')})가 아님${owner ? `(${owner.이름} 주소)` : ''}` };
+    // 주소가 목록에 있는 다른 회사(같은 계열 아님)의 공식 주소 그대로면 흉내 낸 사기 주소가 아니라 남의 진짜 주소(「[삼성카드]」 문자에 shinhancard.com, 12/11 22판 J7551), 사기꾼이 그 주소를 쓸 수 없으니 사기 의심이 아니라 왜 남의 주소를 적었는지 확인할 일(보낸 번호가 남의 번호일 때와 같은 이치)
+    const other = owner && owner !== org && !(org.이름.startsWith(owner.이름) || owner.이름.startsWith(org.이름)) ? { 남의주소: owner.이름 } : {};
+    return { 등급: '다름', ...(oldNote ? { 묵은: true } : {}), ...other, 글: `${org.이름} 공식 주소(${org.주소.join(', ')})가 아님${owner ? `(${owner.이름} 주소)` : ''}${oldNote}` };
   }
   if (owner) return { 등급: '같음', 글: `${owner.이름} 공식 주소와 같음(문자가 밝힌 기관은 못 찾음)` };
   const days0 = ageDays(h);
-  for (const o of ORGS) { const stems = o.주소.map((d) => d.split('.')[0]).filter((s) => s.length >= 5); if (longUsed(h) && stems.some((s) => ownPart(h) === s)) return { 등급: '모름', 오래: true, 글: `${o.이름} 공식 목록에는 없지만 같은 이름으로 ${Math.floor(days0 / 365)}년 전에 등록해 오래 쓴 주소` }; if (stems.some((s) => ownPart(h).includes(s))) return { 등급: '흉내', 글: `${o.이름} 공식 주소(${o.주소.join(', ')})를 흉내 낸 다른 주소` }; }
+  // 서울시·부산시처럼 지자체 주소 이름은 지명이라 가게·여행 주소(seoul-tourdeal)에도 흔히 들어감: 문자가 그 지자체를 밝히지 않았으면 주소에 gov·city·minwon 같은 관청 낱말이 함께 있을 때만 흉내로 봄(12/11 바꿔 쓰기 시험)
+  const govTok = h.split(/[-.]/).some((t) => /^(gov|go|govt|city|si|cityhall|minwon|civil|official)$/.test(t));
+  for (const o of ORGS) { const stems = o.주소.map((d) => d.split('.')[0]).filter((s) => s.length >= 5); if (placeOrg(o) && !govTok) continue; if (longUsed(h) && stems.some((s) => ownPart(h) === s)) return { 등급: '모름', 오래: true, 글: `${o.이름} 공식 목록에는 없지만 같은 이름으로 ${Math.floor(days0 / 365)}년 전에 등록해 오래 쓴 주소` }; if (stems.some((s) => stemFits(h, s))) return longUsed(h) && !nearMiss(h, stems) ? { 등급: '흉내', 묵은: true, 글: `${o.이름} 공식 주소(${o.주소.join(', ')})와 이름이 겹치는 다른 주소, 다만 ${Math.floor(days0 / 365)}년 전에 등록해 오래 쓴 주소(흉내 낸 사기 주소는 보통 만든 지 며칠~몇 주)` } : { 등급: '흉내', 글: `${o.이름} 공식 주소(${o.주소.join(', ')})를 흉내 낸 다른 주소` }; }
   if (front) return front;
   if (/\.go\.kr$/.test(h)) return { 등급: '모름', 정부: true, 글: `정부 기관 끝말(go.kr) 주소지만 공식 목록에 없어 어느 기관인지 확인 못 함` };
   // re.kr(연구기관)·ac.kr(대학)·mil.kr(군)·or.kr(비영리 법인)은 그 갈래 기관만 받을 수 있는 끝말이라 아무나 흉내 낸 주소를 만들 수 없음(12/10 10판 국립암센터 ncc.re.kr·대한법률구조공단 klac.or.kr을 정부·공공기관 주소 아님으로 봄)
   if (/\.(re|ac|mil|or)\.kr$/.test(h)) return { 등급: '모름', 공공: true, 글: `연구기관·대학·군·비영리 법인만 받는 끝말(.${h.split('.').slice(-2).join('.')}) 주소지만 공식 목록에 없어 어느 기관인지 확인 못 함` };
+  if (longUsed(h) && !nearMiss(h, ALL_STEMS())) return { 등급: '모름', 묵은: true, 글: `공식 주소 목록에 없는 주소지만 ${Math.floor(days0 / 365)}년 전에 등록해 오래 쓴 주소(사기 문자 주소는 보통 만든 지 며칠~몇 주)` };
   return { 등급: '모름', 글: `공식 주소 목록에 없는 주소(어느 기관 주소인지 확인 못 함)` };
 }
 
@@ -286,6 +364,15 @@ export function compareMessage(text, sender, claimed) {
     merch = new Set((String(text || '').normalize('NFKC').match(/(?<![A-Za-z0-9./:@-])(?:[A-Z0-9-]+\.)+[A-Z]{2,12}(?![A-Za-z0-9]|[./][A-Za-z0-9])(?=\s+(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩|[0-9][0-9,.]*\s*원|누적|승인|일시불|할부|취소|잔액|\d{1,2}[/.-]\d{1,2}|\d{1,2}:\d{2})|\s*$|(?<=(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩)\s*[0-9][0-9,.]*\s+(?:[A-Z0-9-]+\.)+[A-Z]{2,12}))/gm) || []).filter((w) => !/^WWW\./.test(w)).map((w) => w.toLowerCase()));
     hosts = hosts.filter((h) => !merch.has(h));
   }
+  // 금액·승인 바로 뒤 괄호 속 가게 이름(「USD 12.00(Apple.com/bill)」 「승인(AMAZON.COM)」)은 결제한 가게 이름이지 누르는 주소가 아님(우리 정답 기준 S-1 「결제한 가게 이름으로 쓰인 글자는 주소로 보지 않는다」), 대소문자·가게 표시 꼬리(/bill)와 상관없이 괄호가 금액이나 「승인」 바로 뒤에 붙고 그 안이 가게 이름 하나뿐일 때만(「취소(card-cancel-kr.com)」 「확인(…)」처럼 할 일 낱말 뒤 괄호는 누르라는 링크라 그대로 주소, 12/11 18판 J0215, 바꿔 쓰기 V19 정답 AI도 이렇게 읽음)
+  // 괄호 속 주소가 같은 주인이 3년 넘게 쓴 주소일 때만 가게 이름으로 봄, 새 주소·모르는 주소(「USD 320.00(card-refund-kr.com)」)는 가게 이름처럼 꾸민 링크일 수 있어 그대로 주소로 대조(12/11 바꿔 쓰기 V19_03, 정답 AI 셋 중 둘이 S-1)
+  const paren = [...String(text || '').normalize('NFKC').matchAll(/(?:승인|(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩)\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*(?:원|USD|KRW|EUR|JPY|CNY|GBP))\s*[(（]\s*((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,12})(?:\/[A-Za-z0-9_-]{0,20})?\s*[)）]/g)].map((m) => m[1].toLowerCase()).filter((p) => longUsed(p));
+  if (paren.length) { for (const p of paren) merch.add(p); hosts = hosts.filter((h) => !paren.includes(h)); }
+  // 금액 바로 뒤에 대문자로만 쓴 가게 이름에 가게 표시 꼬리(/BILL·/PAY)가 붙은 것(「해외승인 USD 19.99 APPLE.COM/BILL」)도 결제한 가게 이름, 괄호 꼴과 같이 같은 주인이 3년 넘게 쓴 주소일 때만(12/11 31판 K4449, 우리 정답 기준 S-1 「결제한 가게 이름으로 쓰인 글자는 주소로 보지 않는다」)
+  if (kind === '카드·결제 승인') {
+    const tail = [...String(text || '').normalize('NFKC').matchAll(/(?:(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩)\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*원)\s+((?:[A-Z0-9-]+\.)+[A-Z]{2,12})\/[A-Z0-9_*-]{1,20}(?![A-Za-z0-9./])/g)].map((m) => m[1].toLowerCase()).filter((p) => longUsed(p));
+    if (tail.length) { for (const p of tail) merch.add(p); hosts = hosts.filter((h) => !tail.includes(h)); }
+  }
   // 「진짜주소%2F…@가짜주소」: @ 앞 글은 꾸밈이고 실제로는 @ 뒤 주소로 감
   const hostRows = hosts.map((h) => { const j = { ...judgeHost(h, org, text), 나이: ageDays(h) }; return atSet.has(h) && j.등급 !== '같음' ? { h, 등급: '흉내', 글: `@ 앞에 다른 주소 모양을 꾸며 넣었지만 실제로 가는 곳은 @ 뒤 ${h}` } : { h, ...j }; });
   const phones = findPhones(text);
@@ -299,9 +386,11 @@ export function compareMessage(text, sender, claimed) {
       if (offTel.includes(d)) 글 = `${org.이름} 대표 전화와 같음`;
       // 휴대폰 번호(택배 기사 번호 등)는 진짜 안내에도 있어 「확인 필요」 거리로만
       else if (isPersonal(p)) { 글 = `${isMobile(p) ? '휴대폰 번호' : '안심번호(050)'}, ${org.이름} 대표 전화(${org.전화.join(', ') || '목록에 없음'})가 아님(택배 기사 번호일 수도 있음)`; 등급 = '휴대폰'; }
+      // 같은 계열 회사(이름 앞부분이 같음: 쿠팡 ⊂ 쿠팡이츠)의 대표 전화는 그 회사 고객센터로 이어지는 공식 번호라 「다름」이 아님(12/11 19판 쿠팡이츠 문자의 고객센터 1577-7011)
+      else if (known && known !== org && (org.이름.startsWith(known.이름) || known.이름.startsWith(org.이름))) 글 = `${org.이름}와 같은 계열 ${known.이름} 대표 전화와 같음`;
       else if (known && known !== org) { 글 = `${org.이름} 대표 전화가 아님(${known.이름} 번호)`; 등급 = '다름'; }
       // 금융위원회 자료의 번호는 본점 번호라 고객센터 번호와 다를 수 있음
-      // 공식 번호가 목록에 없으면 대조할 수 없으니 「다름」으로 치지 않음
+      // 공식 번호가 목록에 없으면 대조할 수 없으니 「다름」으로 치지 않음(「모름」으로 넓히면 창원시청 단수 안내 055 번호처럼 정상 안내가 확인 필요가 됨, 12/11 시험)
       else if (!org.전화.length) { 글 = `대조할 ${org.이름} 공식 번호가 목록에 없음(공식 앱·누리집 번호로 확인)`; }
       else if (org.본점번호) { 글 = `${org.이름} 공식 목록 번호(${org.전화.join(', ') || '없음'})와 다름(고객센터 번호일 수 있어 카드 뒷면·공식 앱 번호로 확인)`; 등급 = '모름'; }
       // 15xx·16xx·18xx·080 같은 전국 대표번호는 회사가 여럿 쓰기도 해 목록에 없으면 「확인 필요」 거리로만
@@ -313,6 +402,19 @@ export function compareMessage(text, sender, claimed) {
   }
   if (sender && digits(sender).length >= 3) {
     const d = digits(sender);
+    // 보낸 번호가 목록에 있는 다른 회사(같은 계열 아님)의 대표 전화면, 발송 번호를 따로 쓰는 흔한 일이 아니라 남의 번호를 쓴 것(「[GS25]」 문자가 CU 대표 번호 1577-8007에서 옴, 12/11 21판 J7259·J7455, 서버 답 못 보는 AI 둘이 같은 꼴 15개를 다시 매긴 선 `정답맞춤/편의점번호/`)
+    // 번호 주인의 이름이 문자 안에 나오면(「[KB국민은행] KB국민카드 승인」이 국민카드 번호에서, 「정부24에서 발급」 안내가 정부24 번호에서) 그 주인이 보낸 것이라 남의 번호가 아님, 112 같은 짧은 번호는 대조하지 않음
+    const nmS = (s) => String(s || '').normalize('NFKC').replace(/\s/g, '').toLowerCase();
+    const knownS = org && !offTel.includes(d) && d.length >= 8 ? ORGS.find((o) => o !== org && o.전화.map(digits).includes(d) && !(org.이름.startsWith(o.이름) || o.이름.startsWith(org.이름)) && ![o.이름, ...o.부르는말].some((w) => nmS(w).length >= 2 && nmS(text).includes(nmS(w)))) : null;
+    if (knownS && !isMobile(sender)) { phoneRows.push({ 어디: '보낸 번호', n: sender, 글: `${org.이름} 대표 전화가 아님(${knownS.이름} 번호)`, 등급: '다름', 남의번호: true }); return { kind, org, hostRows, phoneRows, merch: [...merch] }; }
+    // 문자가 목록 밖 이름을 머리표로 밝혔는데(「[교원]」) 보낸 번호가 목록에 있는 금융회사(은행·카드·증권·보험) 대표 전화면 남의 번호: 금융회사 고객센터 번호는 그 회사 고객 안내에만 쓰고 다른 회사가 빌려 쓰지 않음(12/11 21판 J7275 「[교원] 학원 수업 휴강 안내」가 유안타증권 1588-2600에서 옴, 정답맞춤 「증권사번호」 가·나 같음 C-3)
+    // 머리표가 금융·공공 이름이거나 알림·안내 같은 갈래 낱말이면, 또는 번호 주인 이름이 문자에 나오면 뺌, 금융회사가 아닌 번호 주인(「[국토교통부]」가 한국교통안전공단 번호, 「[B마트]」가 배달의민족 번호)은 상위 기관·같은 회사 다른 상표일 수 있어 그대로 둠(모든 회차 같은 꼴 7개 중 이 줄에 드는 것은 J7275 하나)
+    const headF = !org ? ((String(text || '').normalize('NFKC').match(/^\s*(?:\[(?:Web발신|국외발신|국제발신)\]\s*)?\[([^\]]{2,20})\]/) || [])[1] || '').trim() : '';
+    const knownF = headF && !/(광고|알림|안내|공지|발신|web|예약|확인|결과|이벤트|특가|할인|사칭)/i.test(headF) && !/(은행|카드|증권|보험|생명|화재|손보|캐피탈|저축|금융|투자|페이|뱅크|부|청|처|공단|공사|위원회|진흥원|개발원|연구원|재단|센터)$/.test(headF) && d.length >= 8 && !isMobile(sender) ? ORGS.find((o) => o.갈래 === '금융' && o.전화.map(digits).includes(d) && ![o.이름, ...o.부르는말].some((w) => nmS(w).length >= 2 && (nmS(text).includes(nmS(w)) || nmS(w).includes(nmS(headF))))) : null;
+    // 머리표가 센터·병원·연구원처럼 산하 공단을 두지 않는 기관 이름(「[국립암센터]」)인데 보낸 번호가 목록에 있는 공공기관(국민건강보험공단 등) 대표 전화면, 문자가 밝힌 곳이 아닌 다른 기관 번호라 남의 번호(우리 정답 기준 「보낸 번호」 줄 C-3, 12/11 33판 J1227, 정답맞춤 「공공연계번호」 가·나 같음), 「[국토교통부]」처럼 부·처·청 머리표는 산하 공단(한국교통안전공단)이 그 일을 맡아 보내므로 뺌(같은 정답맞춤 J7585·K4225 N)
+    const knownP = !knownF && headF && /(센터|병원|의료원|연구원|연구소|재단|협회|대학교|학교)$/.test(headF) && d.length >= 8 && !isMobile(sender) ? ORGS.find((o) => ['공공', '교통'].includes(o.갈래) && o.전화.map(digits).includes(d) && ![o.이름, ...o.부르는말].some((w) => nmS(w).length >= 2 && (nmS(headF).includes(nmS(w)) || nmS(w).includes(nmS(headF))))) : null;
+    if (knownP) { phoneRows.push({ 어디: '보낸 번호', n: sender, 글: `문자가 밝힌 ${headF} 번호가 아니라 ${knownP.이름} 대표 전화`, 등급: '다름', 남의번호: true, 주인: knownP.이름 }); return { kind, org, hostRows, phoneRows, merch: [...merch] }; }
+    if (knownF) { phoneRows.push({ 어디: '보낸 번호', n: sender, 글: `문자가 밝힌 ${headF} 번호가 아니라 금융회사 ${knownF.이름} 대표 전화(금융회사 고객센터 번호는 그 회사 안내에만 씀)`, 등급: '다름', 남의번호: true, 주인: knownF.이름 }); return { kind, org, hostRows, phoneRows, merch: [...merch] }; }
     phoneRows.push({ 어디: '보낸 번호', n: sender, 글: isMobile(sender) ? (org ? `휴대폰 번호, ${org.이름} 대표 전화(${org.전화.join(', ')})가 아님` : '휴대폰 번호(기관·회사 안내 문자는 보통 대표 번호로 옴)') : org ? (offTel.includes(d) ? `${org.이름} 대표 전화와 같음(번호는 속여 보낼 수 있어 이것만으로 진짜라는 뜻은 아님)` : !org.전화.length ? `대조할 ${org.이름} 공식 번호 없음` : org.본점번호 ? `${org.이름} 공식 목록 번호(${org.전화.join(', ')})와 다름(문자 발송 번호는 따로 쓸 수 있어 공식 앱으로 확인)` : `${org.이름} 대표 전화(${org.전화.join(', ') || '목록에 없음'})와 다름`) : '대조할 공식 번호 없음', 등급: isMobile(sender) ? '휴대폰' : org && org.전화.length && !offTel.includes(d) ? (org.본점번호 ? '모름' : '다름') : '' });
   }
   return { kind, org, hostRows, phoneRows, merch: [...merch] };
