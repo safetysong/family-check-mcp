@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.13' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.14' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -745,9 +745,7 @@ async function findBenefit(a, env) {
           '- 보조금24 목록에는 지금 안내 중인 서비스만 실려요. 끝난 지원금인지 처음부터 없는 지원금인지는 이 목록으로 알 수 없어요.',
           '', '할 일',
           `- ${GOV24_LINE}에 직접 들어가 지원금 이름으로 찾아보세요.`,
-          '- 신청하라는 문자·카톡을 받았다면 링크를 누르지 말고, 그 문자를 글이나 화면 사진으로 보내 주시면 공식 주소와 대조해 드려요.',
-          '', '보낼 말',
-          `${kq} 글자가 든 지원금은 지금 보조금24 안내 목록에 없어요. 문자 링크로 신청하지 말고 정부24(gov.kr)에서 직접 확인해 보세요.`]);
+          '- 신청하라는 문자·카톡을 받았다면 링크를 누르지 말고, 그 문자를 글이나 화면 사진으로 보내 주시면 공식 주소와 대조해 드려요.']);
     } else {
       const m = Number(j.matchCount ?? d.length) || d.length;
       const v = `【판정】 근거 있음(보조금24에 ${kq} 글자가 든 안내가 있어요), 신청은 문자 링크 말고 보조금24 안내의 신청 방법으로 하세요`;
@@ -762,10 +760,7 @@ async function findBenefit(a, env) {
           '', '할 일',
           '- 신청은 위 안내의 신청 방법으로 하세요. 문자·카톡 속 링크로는 신청하지 마세요.',
           '- 이름이 비슷한 다른 지원금일 수 있으니 대상과 신청 기한을 안내에서 꼭 확인하세요.',
-          `- ${GOV24_LINE}에 직접 들어가 같은 이름으로 찾으면 자세한 안내가 나와요.`,
-          '', '보낼 말',
-          how === '서비스 이름' ? `${kq} 글자가 든 지원금 안내가 보조금24에 있어요. 신청은 문자 링크 말고 정부24(gov.kr)에서 직접 해 주세요.`
-            : `설명에 ${kq} 글자가 든 지원금 안내가 보조금24에 있어요. 같은 지원금인지 정부24(gov.kr)에서 직접 확인하고, 문자 링크로는 신청하지 마세요.`]);
+          `- ${GOV24_LINE}에 직접 들어가 같은 이름으로 찾으면 자세한 안내가 나와요.`]);
     }
     GOV_CACHE.set(kw, { at: Date.now(), text });
     if (GOV_CACHE.size > 300) GOV_CACHE.delete(GOV_CACHE.keys().next().value);
@@ -1167,7 +1162,7 @@ async function checkScamMessage(a, env) {
     `- 지금 신청을 받는다 → 〔지원금 목록 결과 2〕`,
     `- 문자 속 ${hostRows.length ? '링크' : '방법'}로 신청한다 → ${v === '사기 의심' ? `사기 의심(${why})` : v === '확인 필요' ? `확인 못 함(${why})` : '근거 있음(문자 속 주소가 공식 주소와 같음)'}`] : [];
   const ans = [`【판정】 ${v}(${why}), ${line}`, ...claimLines, '', '근거', ...basis.map((x) => '- ' + x), '', '할 일', ...todo.map((x) => '- ' + x), '', '보낼 말', send, ...(v === '사기 신호 없음' ? ['', '사기 신호 없음도 안전하다는 보증은 아니에요(번호와 기관 이름은 속여 보낼 수 있어요).'] : [])];
-  // 기본 답(1.9.13, 12/10 정엽님 「다안 괜찮은거 같은데 … 실제로 문자 등 기업 들이 많이 사용하는 문구를 채택해서 AI스럽지 않게」): 판정에 🚨🟡🟢, 칸 이름 앞에 🔍📞🆘💬(덧글자 없는 이모지만)
+  // 기본 답(1.9.13, 12/10 정엽님 「다안 괜찮은거 같은데 … 실제로 문자 등 기업 들이 많이 사용하는 문구를 채택해서 AI스럽지 않게」): 판정에 🚨🟡🟢, 칸 이름 앞에 🔍📞🆘(덧글자 없는 이모지만)
   // 글자는 경찰청·금감원·KISA·삼성·택배사 안내 문구에서 따옴(대조표 검사/문구_실제안내_라안_1210.png), 「자세히」를 붙이면 근거·할 일 전체가 든 긴 답
   // 대조 줄: 주소·번호 줄마다 끝의 덧붙임 괄호는 빼고, 보낸 번호가 문자 속 번호와 같으면 한 번만
   const inNos = new Set(phoneRows.filter((r) => r.어디 === '문자 속 번호').map((r) => String(r.n).replace(/\D/g, '')));
@@ -1231,11 +1226,8 @@ async function checkScamMessage(a, env) {
   const contactD = org ? `📞 공식 연락처: ${org.이름}${tel ? ' 대표번호 ' + tel : ''}${org.주소.length ? (tel ? ', ' : ' ') + '홈페이지 ' + org.주소[0] : ''}` : `📞 확인 방법: ${acctHow ? shD : shD + (kindSite ? ` ${kindSite.replace(/^https:\/\/(www\.)?/, '')}` : '')}`;
   const hurtD = [hostRows.length || (!dropped && found.some((f) => f.n === '앱 설치')) ? '링크를 눌렀다면 118 상담' : '',
     callNo ? `정보를 알려 줬다면 ${org ? org.이름 + ' 대표번호' : '해당 회사 대표번호'}로 정지 요청` : '', '송금했다면 112·은행에 지급정지 요청'].filter(Boolean).join(', ');
-  const sendD = v === '사기 의심' ? `사기 문자 같아요. ${hostRows.length ? '링크 누르지 말고 지우세요' : '답장하거나 돈 보내지 마세요'}. ${shD}해 보세요.`
-    : v === '확인 필요' ? `진짜인지 아직 확인이 안 돼요. 문자 속 링크나 번호 말고 ${shD}해 보세요.`
-    : sameAll || sameNo ? `문자 속 ${sameAll ? '주소가 ' + (org ? org.이름 + ' 홈페이지' : '공식 홈페이지') : '번호가 ' + org.이름 + ' 대표번호'}와 같아요. 그래도 돈이나 인증번호를 달라고 하면 응하지 마세요.`
-    : '사기 신호는 못 찾았어요. 그래도 돈이나 인증번호를 달라고 하면 보내기 전에 꼭 확인하세요.';
-  const styleD = [`【판정】 ${dotC} ${v}`, lineD, '', '🔍 확인 결과', ...whyRowsD.map((x) => '· ' + x), '', contactD, ...(v === '사기 신호 없음' ? [] : [`🆘 피해가 의심되면: ${hurtD}`]), '', '💬 가족에게 보낼 답장', sendD];
+  // 1.9.14(12/10 정엽님 「가족에게 보낼 답장 이걸 매 질문마다 적어주는건 별로인거 같아 이게 핵심역할이 아닌데」): 💬 가족에게 보낼 답장 칸을 뺌
+  const styleD = [`【판정】 ${dotC} ${v}`, lineD, '', '🔍 확인 결과', ...whyRowsD.map((x) => '· ' + x), '', contactD, ...(v === '사기 신호 없음' ? [] : [`🆘 피해가 의심되면: ${hurtD}`])];
   out += `\n답 글(사용자에게 그대로 보일 글, 다음 줄부터 「답 글 끝」 앞까지):\n${(detail ? ans : styleD).join('\n')}\n답 글 끝`;
   return out;
 }
