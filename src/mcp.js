@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.15' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.16' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -883,12 +883,16 @@ async function checkScamMessage(a, env) {
   const shopOwn = kind === '택배·배송' && !org && /(주문|구매)\s*(하신|해\s*주신)/.test(text) && !/(불명|불가|보류|미배송|반송|실패|재\s*배송|수수료|정지|확인\s*(필요|요망|바랍)|주소\s*(오류|확인|변경|수정|불)|보관)/.test(text);
   const couponAsk = /(무료\s*(증정|쿠폰|지급|선물)|쿠폰\s*(도착|지급|발급|받기)|당첨|경품)/.test(noNeg);
   const cheapAsk = kind === '경조사 초대' || couponAsk || /(본인\s*확인|로그인|계정|비밀\s*번호|인증|접속|이용\s*(이\s*)?제한|\b(verify|log\s*in|login|password|account\s+(is\s+)?(suspended|locked|limited))\b)/i.test(text);
+  const inviteSoft = [];
+  const inviteFull = /(\d{1,2}\s*월\s*\d{1,2}\s*일|\d{4}[./-]\d{1,2}[./-]\d{1,2})/.test(text) && /(빈소|발인|장례식장|예식장|웨딩홀|컨벤션|볼룸|호텔|\d+\s*호실|\d+\s*층|\S+홀)/.test(text);
   for (const r of hostRows) {
     if (r.등급 === '흉내') hard.push(/^앞에 /.test(r.글) ? `문자 속 주소(${safeText(r.h, 60)})가 앞에 공식 주소 모양을 붙인 다른 주소예요` : `문자 속 주소(${safeText(r.h, 60)})가 ${org ? org.이름 : '기관'} 공식 주소를 흉내 낸 다른 주소예요`);
     else if (r.등급 === '다름') hard.push(org ? `문자 속 주소(${safeText(r.h, 60)})가 ${org.이름} 공식 주소가 아니에요` : `문자 속 주소(${safeText(r.h, 60)})가 숫자로 된 주소예요`);
     else if (r.등급 === '숨김') hard.push(`문자 속 주소(${safeText(r.h, 60)})가 실제 주소를 숨긴 짧은 주소예요`);
     else if (r.등급 === '모름' && inst && !r.정부 && /[가-힣]/.test(r.h)) hard.push(`${kind ? kind.split('·')[0] + ' 안내라면서' : '기관 안내라면서'} 문자 속 주소(${safeText(r.h, 60)})가 한글 주소예요(기관·회사 공식 주소는 영어 주소를 씀)`);
     // 청첩장·부고는 스미싱에 가장 흔한 꼴: 공식 목록에 없는 주소를 누르게 하면 끝말과 관계없이 사기 의심(진짜라도 보낸 사람에게 전화로 확인하면 됨, 12/09 처음 보는 시험 3의 T34), 청첩장 제작 주문·배송 안내는 초대가 아니라 뺌, 누구나 만드는 모바일 청첩장 회사 주소(바른손카드 등)는 약한 까닭으로(12/09 처음 보는 시험 B080)
+    // 일시와 빈소·발인·예식장(호실·홀)을 다 적은 청첩장·부고가 하이픈 없는 보통 주소(.co.kr·.kr·.com)로 보는 곳을 알려 주면 사칭이라 단정하지 않고 확인 필요로(보낸 분께 직접 확인, 12/10 제미나이 시험 R01 정답 검토)
+    else if (r.등급 === '모름' && kind === '경조사 초대' && !r.정부 && !r.누구나 && !/(주문|제작|접수|결제|배송|시안)/.test(text) && inviteFull && !riskyTld(r.h) && (r.h.match(/-/g) || []).length < 2 && !/-kr\b/.test(r.h) && /\.(co\.kr|kr|com)$/.test(r.h)) inviteSoft.push(`청첩장·부고 링크 주소(${safeText(r.h, 60)})가 누구 것인지 확인되지 않아요, 누르기 전에 보낸 분께 직접 확인하세요`);
     else if (r.등급 === '모름' && kind === '경조사 초대' && !r.정부 && !r.누구나 && !/(주문|제작|접수|결제|배송|시안)/.test(text)) hard.push(`청첩장·부고라면서 누구 것인지 확인되지 않는 주소(${safeText(r.h, 60)})를 누르게 해요(청첩장·부고 링크는 사기 문자에 아주 흔한 꼴)`);
     else if (r.등급 === '모름' && (inst || cheapAsk) && !shopOwn && !r.누구나 && !r.정부 && (riskyTld(r.h) || (inst && govKind))) hard.push(`${kind ? kind.split('·')[0] + ' 안내라면서' : cheapAsk && !inst ? (couponAsk && kind !== '경조사 초대' ? '쿠폰·당첨이라면서' : '계정·본인 확인이나 초대·부고라면서') : '기관 안내라면서'} 문자 속 주소(${safeText(r.h, 60)})가 ${riskyTld(r.h) ? `공식 주소 목록에 없고 사기 문자에 흔한 끝말(.${r.h.split('.').pop()})이에요` : '정부·공공기관 주소가 아니에요'}`);
   }
@@ -1030,14 +1034,14 @@ async function checkScamMessage(a, env) {
   if (acctGive) { const i = asks.indexOf('계좌·카드·인증번호·비밀번호 알려 주기'); if (i >= 0) asks.splice(i, 1); }
   // 모델이 「다른 메신저·번호로 연락」으로 읽어도 글에 번호·메신저·주소·새 번호 말도, 환급·당첨·사고 같은 미끼도 없으면 보낸 사람에게 답하라는 것뿐이라 뺌(배달 기사 「도착했는데 연락 주세요」, 광고 「상담이라고 회신」, 12/09 처음 보는 시험 AB072·AD037)
   // 「카톡으로 청첩장 보냈어」처럼 메신저로 이미 보냈다는 알림은 다른 길로 연락하라는 말이 아님(12/09 처음 보는 시험 AL005)
-  const otherWay = hostRows.length > 0 || phoneRows.some((r) => r.어디 === '문자 속 번호' && !/^080/.test(String(r.n).replace(/\D/g, ''))) || (sender && noNeg.replace(/\D/g, '').includes(String(sender).replace(/\D/g, ''))) || /\d{3,4}-\d{4}/.test(noNeg.replace(/(수신\s*거부|무료\s*거부|수신\s*차단)\s*[:：]?\s*080[-.\s]?\d{3,4}[-.\s]?\d{0,4}/g, ' ')) || /(환급|환불|보험금|당첨|지원금|지급|대출|수익|투자|정산|급히|사고|미납|정지|체납|압류|결제|승인)/.test(noNeg) || /(카톡|카카오\s*톡|오픈\s*채팅|텔레그램|라인|위챗|왓츠앱|whatsapp|telegram|kakao|아이디|\bID\b|@[a-z0-9_]{3,}|새\s*번호|(폰|번호|휴대폰|핸드폰)\s*(을|를|이|가)?\s*(바꿨|바꿔|바꾸|바뀜|바뀌|변경)|이\s*번호|기존\s*번호|다른\s*번호|임시\s*(폰|번호)|친구\s*(폰|번호))/i.test(noNeg.replace(/(카톡|카카오\s*톡|문자|메일)\s*(으로|로|에)\s*[^\n]{0,12}(보냈|보내\s*놨|올렸|공유했)/g, ' '));
+  const otherWay = hostRows.length > 0 || phoneRows.some((r) => r.어디 === '문자 속 번호' && !/^080/.test(String(r.n).replace(/\D/g, ''))) || (sender && noNeg.replace(/\D/g, '').includes(String(sender).replace(/\D/g, ''))) || /\d{3,4}-\d{4}/.test(noNeg.replace(/(수신\s*거부|무료\s*거부|수신\s*차단)\s*[:：]?\s*080[-.\s]?\d{3,4}[-.\s]?\d{0,4}/g, ' ')) || /(환급|환불|보험금|당첨|지원금|지급|대출|수익|투자|정산|급히|사고|미납|정지|체납|압류|결제|승인)/.test(noNeg) || /(카톡|카카오\s*톡|오픈\s*채팅|텔레그램|라인|위챗|왓츠앱|whatsapp|telegram|kakao|아이디|\bID\b|@[a-z0-9_]{3,}|새\s*번호|(폰|번호|휴대폰|핸드폰)\s*(을|를|이|가)?\s*(바꿨|바꿔|바꾸|바뀜|바뀌|변경)|이\s*번호|기존\s*번호|다른\s*번호|다른\s*사람\s*(폰|번호|핸드폰|휴대폰)|(폰|액정|휴대폰|핸드폰)\s*(이\s*)?(고장|깨|나가|나갔|박살)|임시\s*(폰|번호)|친구\s*(폰|번호))/i.test(noNeg.replace(/(카톡|카카오\s*톡|문자|메일)\s*(으로|로|에)\s*[^\n]{0,12}(보냈|보내\s*놨|올렸|공유했)/g, ' '));
   const askPruned = !otherWay && asks.includes('다른 메신저·번호로 연락');
   if (askPruned) asks.splice(asks.indexOf('다른 메신저·번호로 연락'), 1);
   let readNote = '';
   let dropped = false;
   // 계좌 바꿔치기가 있으면 그것을 맨 앞 까닭으로(사용자가 가장 알아보기 쉬운 수법, 판정은 그대로)
   { const i = hard.indexOf('돈 받는 계좌가 바뀌었다며 새 계좌로 보내라고 해요'); if (i > 0) hard.unshift(...hard.splice(i, 1)); }
-  const soft = [];
+  const soft = [...inviteSoft];
   // 모르는 휴대폰 번호로 「오랜만이에요, 저 기억나세요?」만 보내는 첫 문자, 「폰 바꿨어 이 번호 저장해 줘, 급한 일 있는데」처럼 바뀐 번호를 저장하게 하는 문자는 진짜 지인도 보내 확인 필요(12/09 처음 보는 시험 AF057·AG057)
   const oldHello = isMobile(sender) && !hostRows.length && noNeg.length < 80 && /오랜만/.test(noNeg) && /기억\s*(나|하)(세요|시나요|시죠|니|나요|냐)/.test(noNeg) && !bizWord.test(noNeg);
   const newNumSave = isMobile(sender) && !hostRows.length && /(폰|번호|휴대폰|핸드폰)\s*(을\s*)?(바꿨|바꿔서|바뀌었|새로\s*(땄|만들|했))/.test(noNeg) && /(저장\s*(해|좀|부탁)|이\s*번호로)/.test(noNeg);
@@ -1080,7 +1084,9 @@ async function checkScamMessage(a, env) {
   if (lawNo && officialWay) soft.push('검찰·경찰·법원이라며 공식 목록에 없는 번호를 알려 줘요, 문자 속 번호 말고 공식 누리집에서 확인하세요');
   // go.kr은 정부 기관만 받을 수 있는 주소라, 하라는 일 없이 정부 누리집(병무청·선관위·유실물 등)을 알려 주기만 하면 목록에 없어도 약한 까닭으로 넣지 않음(12/09 현실 시험 J044·J045·J064)
   const govQuiet = (r) => r.정부 && /\.go\.kr$/.test(r.h) && !asks.length && rv !== '사기 의심' && !acctPay && !other.some((f) => ['앱 설치', '정보 요구', '돈 요구'].includes(f.n));
-  for (const r of hostRows) if (r.등급 === '모름' && !govQuiet(r) && (!inst || shopOwn || r.누구나 || r.정부 || !(riskyTld(r.h) || govKind))) soft.push(r.누구나 ? `문자 속 주소(${safeText(r.h, 60)})가 누구나 만들 수 있는 페이지라 누가 만들었는지 알 수 없어요` : r.정부 ? `문자 속 주소(${safeText(r.h, 60)})가 정부 주소지만 ${org ? org.이름 + ' 공식 주소는 아니에요' : '공식 목록에 없어 어느 기관인지 확인이 안 돼요'}` : `문자 속 주소(${safeText(r.h, 60)})가 어느 곳 주소인지 확인이 안 돼요`);
+  // 일시·장소를 다 적은 청첩장·부고가 모바일 청첩장 회사 주소(바른손카드·엠카드)로 보는 곳을 알려 주면 흔한 진짜 안내라 까닭에 넣지 않음(12/10 제미나이 시험 R01)
+  const invitePage = (r) => kind === '경조사 초대' && inviteFull && /(^|\.)(barunsoncard\.com|mcard\.co\.kr)$/.test(r.h);
+  for (const r of hostRows) if (r.등급 === '모름' && !govQuiet(r) && !invitePage(r) && (!inst || shopOwn || r.누구나 || r.정부 || !(riskyTld(r.h) || govKind))) soft.push(r.누구나 ? `문자 속 주소(${safeText(r.h, 60)})가 누구나 만들 수 있는 페이지라 누가 만들었는지 알 수 없어요` : r.정부 ? `문자 속 주소(${safeText(r.h, 60)})가 정부 주소지만 ${org ? org.이름 + ' 공식 주소는 아니에요' : '공식 목록에 없어 어느 기관인지 확인이 안 돼요'}` : `문자 속 주소(${safeText(r.h, 60)})가 어느 곳 주소인지 확인이 안 돼요`);
   // 카드 승인 문자의 가맹점 이름(NETFLIX.COM)만 주소 꼴이면 「주소처럼 보이는 글」로 치지 않음
   const linkLeft = merch.length ? LINK.test(merch.reduce((t, m) => t.replace(new RegExp(m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' '), noNeg.normalize('NFKC'))) : true;
   if (!hostRows.length && linkLeft && found.some((f) => f.n === '링크')) soft.push('주소처럼 보이는 글이 있어요');
@@ -1090,7 +1096,9 @@ async function checkScamMessage(a, env) {
   // 부고·청첩장에 빈소·발인·예식장과 함께 적힌 상주·혼주 휴대폰도 흔한 진짜 안내(12/09 처음 보는 시험 B037)
   const driverNo = (n) => { const i = text.indexOf(n); const before = text.slice(Math.max(0, i - 20), i); return i > 0 && ((kind === '택배·배송' && /(기사|드라이버|배송\s*담당|담당\s*자)\s*(님)?\s*[^\n]{0,8}$/.test(before)) || (kind === '경조사 초대' && /(빈소|발인|예식|장례식장|웨딩홀)/.test(text) && /(상주|혼주|신랑|신부|아들|딸)\s*[^\n]{0,12}$/.test(before))); };
   for (const r of phoneRows) if (r.어디 === '문자 속 번호' && !(r.등급 === '휴대폰' && driverNo(r.n)) && (r.등급 === '모름' || (r.등급 === '휴대폰' && (org || kind)))) soft.push(r.등급 === '휴대폰' ? `문자 속 휴대폰 번호(${safeText(r.n, 30)})가 ${org ? org.이름 + ' 대표 전화가 아니에요' : '누구 번호인지 알 수 없어요'}` : `문자 속 번호(${safeText(r.n, 30)})가 ${org.이름} 공식 목록 번호와 달라요`);
-  for (const r of phoneRows) if (r.어디 === '보낸 번호' && r.등급 === '다름') soft.push(`${r.어디}(${safeText(r.n, 30)})가 ${org ? org.이름 + ' 대표 전화가 아니에요' : '공식 번호가 아니에요'}`);
+  // 하라는 일·누를 곳·전화할 곳이 없는 알림(인증번호·출금 완료·발급 완료·사기 예방 안내)은 보낸 번호가 대표 전화와 달라도 까닭에 넣지 않음(문자 발송 번호는 따로 쓰는 일이 흔함, 12/10 제미나이 시험 R01)
+  const noticeOnly = !asks.length && !hard.length && hostRows.every((r) => r.등급 === '같음') && !phoneRows.some((r) => r.어디 === '문자 속 번호' && !/대표 전화와 같음/.test(r.글) && !/^(080|112|1332|182|118)/.test(String(r.n).replace(/\D/g, ''))) && !other.some((f) => ['앱 설치', '정보 요구', '돈 요구', '기한 재촉', '대출 권유'].includes(f.n)) && !/(회신|답장|전화\s*(주|바)|연락\s*(주|바)|클릭|접속|눌러)/.test(noNeg);
+  for (const r of phoneRows) if (r.어디 === '보낸 번호' && r.등급 === '다름' && !noticeOnly) soft.push(`${r.어디}(${safeText(r.n, 30)})가 ${org ? org.이름 + ' 대표 전화가 아니에요' : '공식 번호가 아니에요'}`);
   if (other.some((f) => f.n === '돈 요구') && plainMoney && !feeNote) soft.push('돈을 보내 달라고 해요, 보내기 전에 전에 알던 번호로 전화해 확인하세요');
   if (other.some((f) => f.n === '정보 요구') && acctOnlyInfo) soft.push('계좌번호를 알려 달라고 해요, 거래 상대가 맞는지 확인한 뒤에 알려 주세요');
   if (acctChange && !acctPay) soft.push('계좌가 바뀌었다고 해요, 돈을 보내기 전에 전에 알던 번호로 전화해 확인하세요');
@@ -1101,13 +1109,23 @@ async function checkScamMessage(a, env) {
   // (광고)·수신거부가 붙은 가게 광고의 「예약 마감 임박」은 하라는 일·주소가 없으면 재촉으로 치지 않음(12/09 처음 보는 시험 E066)
   const adQuiet = /\(광고\)/.test(text) && /(수신\s*거부|무료\s*거부)/.test(text) && !hostRows.length && !asks.length && !other.some((f) => ['앱 설치', '정보 요구', '돈 요구'].includes(f.n));
   const quiet = !contact && !asks.length && !acctPay && !other.some((f) => ['앱 설치', '정보 요구', '돈 요구'].includes(f.n));
-  for (const f of other) if (!hardSig[f.n] && !(f.n === '기관 사칭 꼴' && (org || !contact)) && !(f.n === '개인 번호 발신' && (quiet || feeNote || (isMobile(sender) && text.includes(sender) && driverNo(sender)))) && !(f.n === '기한 재촉' && adQuiet) && !(f.n === '대출 권유' && org && !/(대출|융자|대환|론)/.test(noNeg))) soft.push({ '기한 재촉': '기한을 재촉해요', '기관 사칭 꼴': '기관 이름을 앞세운 꼴이에요', '개인 번호 발신': '휴대폰 번호로 왔어요', '대출 권유': '문자로 대출을 권해요' }[f.n] || f.why);
+  for (const f of other) if (!hardSig[f.n] && !(f.n === '기관 사칭 꼴' && (org || !contact)) && !(f.n === '개인 번호 발신' && (quiet || feeNote || (isMobile(sender) && text.includes(sender) && driverNo(sender)))) && !(f.n === '기한 재촉' && adQuiet) && !(f.n === '대출 권유' && org && (!/(대출|융자|대환|론)/.test(noNeg) || (allOfficial && /(\(광고\)|\[광고\])/.test(text) && /(수신\s*거부|무료\s*거부)/.test(text) && !phoneRows.some((r) => r.어디 === '보낸 번호' && r.등급 !== ''))))) soft.push({ '기한 재촉': '기한을 재촉해요', '기관 사칭 꼴': '기관 이름을 앞세운 꼴이에요', '개인 번호 발신': '휴대폰 번호로 왔어요', '대출 권유': '문자로 대출을 권해요' }[f.n] || f.why);
   // 문장 뜻 읽기로 더하는 약한 까닭은 규칙이 찾은 까닭 뒤에 둠(규칙이 찾은 까닭이 있으면 그것을 판정 줄에 씀)
   if (!feeNote && !hard.length && rv === '사기 의심' && !asks.length && !askPruned && !otpOnly && !acctGive && !allOfficial && !offNoOnly) soft.push('문장을 읽어 보면 사기 문자와 닮은 데가 있어요');
   // 받는 사람에게 하라는 일이 하나도 없으면 확인할 것도 없어 더하지 않음, 판단 칸 없이 하라는 일만 채운 경우도 확인 필요로
   // 친구가 다른 사람 연락처를 건네며 「먼저 연락해 봐」 하는 것(소개팅 등)은 하라는 일이 다른 번호 연락뿐이고 돈·정보·링크 말이 없으면 더하지 않음(12/09 처음 보는 시험 S031)
   const introShare = asks.every((x) => x === '다른 메신저·번호로 연락') && !inst && !kind && !hostRows.length && /(소개|이름은)/.test(noNeg) && /(연락처|번호)/.test(noNeg) && !/(돈|입금|송금|계좌|상품권|인증|비밀\s*번호|투자|수익|대출|급해|급하|급한|앱|설치|링크|사이트|카톡\s*아이디|텔레그램)/.test(noNeg);
   if (!feeNote && !introShare && !hard.length && asks.length && !allOfficial && !offNoOnly && (rv === '확인 필요' || rv === '')) soft.push('문장을 읽어 보면 사기 문자와 닮은 데가 있어요');
+  // 누가 보냈는지 밝히지 않은 안내 머리말(「[주차단속]」「[관리비안내]」「[택배알림]」)로 미납·부과·반송·연락 요청을 알리고 확인할 누리집·공식 번호가 없는 문자는 확인 필요(12/10 제미나이 시험 R01)
+  const headTag = (text.match(/^\s*(?:\[Web발신\]\s*)?\[([^\]]{2,10})\]/) || [])[1] || '';
+  const vagueNotice = !org && !hard.length && !soft.length && !hostRows.length && !isMobile(sender) && (/^(관리비|주차|택배|배송|과태료|예약|미납|체납|요금|고지|납부|통행료)[가-힣]{0,4}$/.test(headTag) || (!headTag && /(미납|미정산|체납)/.test(noNeg) && /(까지|기한|오늘\s*중|금일)/.test(noNeg))) && !/(시청|구청|군청|도청|주민센터|공단|청$)/.test(headTag) && /(미납|미정산|체납|부과|반송|미배달|부재|납부\s*기한|기한\s*내|가산금|확인이\s*필요한|연락\s*바랍)/.test(noNeg) && !/(누리집|홈페이지|앱에서|공식)/.test(noNeg);
+  if (vagueNotice) soft.push('누가 보냈는지 밝히지 않은 안내로 미납·부과·처리 기한을 알려요, 문자 속 말고 원래 아는 곳(관리사무소·구청·택배 앱)에 직접 확인하세요');
+  // 모르는 휴대폰이 「어제 뵌 분 맞으신가요? 번호가 저장이 안 돼서」처럼 아는 사람인지 묻는 첫 연락은 대화를 잇다 투자·돈 이야기로 넘어가는 수법의 첫 단계라 확인 필요(12/10 제미나이 시험 R01)
+  const strangerHi = !hard.length && !soft.length && isMobile(sender) && !hostRows.length && noNeg.length < 120 && (/(분|님|씨)\s*(번호\s*(가|가\s*)?)?\s*맞(으신가요|으실까요|으시죠|나요|죠|으세요)/.test(noNeg) && /(번호\s*(가|를)?\s*(저장|바뀌|바뀐|바꼈|바꾸|잘못|날아|지워)|연락처\s*(가|를)?\s*(저장|바뀌|바뀐|잘못|없|날아|지워))/.test(noNeg) || /번호\s*(가|를)?\s*(바뀌었나|바뀐\s*(것|줄)|잘못\s*(저장|알)|저장이\s*안)[^\n]{0,10}(해서|같아|싶어)/.test(noNeg) || /(우연히|아까|어제|지난번)[^\n]{0,15}(마주친|스친|봤던|뵌|만난)\s*(것\s*같아|분\s*같아)[^\n]{0,10}(연락|문자)/.test(noNeg) || /제\s*(번호|연락처)\s*(를|가)?\s*(아실|아세요|아시나요|저장되어|저장돼|저장하셨|있으신)/.test(noNeg) || /(행사장|세미나|박람회|카페|지하철|버스|모임|동호회|정모|부동산|인테리어|명함)[^\n]{0,40}(맞으신가요|맞으실까요|맞나요)/.test(noNeg) || /(아까|방금|어제|지난번)\s*연락\s*드렸던[^\n]{0,20}(통화|전화)\s*(가능|괜찮)/.test(noNeg) || /명함[^\n]{0,10}(받았던|받은|잃어버)[^\n]{0,30}(연락|문자)/.test(noNeg));
+  if (strangerHi) soft.push('저장 안 된 번호가 아는 사람인지 묻는 첫 연락이에요, 모르는 사람이면 대화를 이어 가지 마세요(이 뒤에 투자·돈 이야기로 넘어가는 수법이 흔해요)');
+  // 가족 호칭으로 급한 일이 생겼다며 통화·답장을 재촉하는 모르는 휴대폰 문자는 가족 사칭의 첫 단계라 확인 필요(12/10 제미나이 시험 R01)
+  const kinRush = !hard.length && !soft.length && isMobile(sender) && !hostRows.length && noNeg.length < 100 && /^(누나|형|언니|오빠|엄마|아빠|동생|이모|삼촌|아들|딸)(?=[\s,.!?~])/.test(noNeg.trim()) && /(급한|급해|급하게|급히|큰일)/.test(noNeg) && /(통화|전화|문자|답장|연락)/.test(noNeg);
+  if (kinRush) soft.push('가족이라며 급한 일이 생겼다고 연락을 재촉해요, 원래 알던 가족 번호로 직접 전화해 확인하세요');
   // 계좌가 바뀌었다는 문자는 그 기관·가게 앱보다 돈 받을 곳에 전에 알던 번호로 묻는 것이 확인 길(관리사무소·학원·거래처는 공식 목록에 없음)
   const acctHow = acctChange && !org ? '돈 받을 곳에 전에 알던 번호(고지서·계약서·예전 문자에 적힌 번호)로 전화해 계좌가 정말 바뀌었는지 직접 확인' : '';
   // 관리비·수강료처럼 다니는 곳의 납부 안내는 전기·가스 회사 안내가 아니라 그곳에 늘 내던 방법·전에 알던 번호로 확인(12/09 운영 2.1 C 「확인:」 줄)
