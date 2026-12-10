@@ -13,7 +13,7 @@ const qq = q; // 함수 안에 q라는 이름의 값이 따로 있는 곳에서 
 import { hangulName, hangulBone, latinBone, latinBrands, latinTails, brandHit, restBones, soriScore, soriPass, latinBrandKeys, hangulBrandKey, keyNear, mixedName, prefixPrep, prefixHitP, koNear, sylShare } from './sori.js';
 
 const FOOD = 'http://openapi.foodsafetykorea.go.kr/api';
-const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.14' };
+const SERVER = { name: 'family-check', title: '수상한 문자 확인 도구', version: '1.9.15' };
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // ---------- 글자 다듬기 ----------
@@ -928,7 +928,8 @@ async function checkScamMessage(a, env) {
   const fineNo = kind === '과태료·통행료' && !officialWay && /(연락|전화)\s*(바람|바랍|요망|주세요|주시기|주시|하세요|하시기)/.test(noNeg) && /(?<!\d)(0\d{1,2}-\d{3,4}-\d{4}|1[5-9]\d{2}-\d{4}|01[016789]-?\d{3,4}-?\d{4})(?!\d)/.test(noNeg) && !phoneRows.some((r) => /대표 전화와 같음/.test(r.글));
   if (fineNo && !hard.length) hardW('과태료 안내라며 문자 속 번호로 연락하라고 해요(과태료는 정부24·교통민원24에서 직접 조회해요)');
   // 「본인이 아니면 이 번호로 연락·회신하세요」: 결제·개통·로그인 알림으로 놀라게 해 문자 속 번호나 답장으로 연락하게 만드는 꼴(공식 대표 전화로 확인된 번호면 아님, 12/09 최종 시험 F006·F023)
-  const notMe = /(본인\s*(사용|결제|신청|주문|구매)?\s*(이|가|이시)?\s*(아니|아닌|아닐|아니시|미사용|사용\s*(하지\s*)?않)|(신청|주문|결제|사용)\s*(하지|한\s*적)\s*(않|없)|아니(면|라면|시면)\s*["「'“]?\s*아니(오|요)|요청\s*(하지|한\s*적)\s*(않|없))[^\n]{0,30}\n?[^\n]{0,20}(회신|답장|연락|전화|문의|신고|눌러|연결|상담|취소\s*(요청|접수|신청))/.test(noNeg);
+  // 1.9.15(12/10): 「신청하지 않으면 소멸」 같은 기한 안내를 「본인이 아니면 연락」으로 잘못 읽지 않게 「하지 않으면」만 뺌(「한 적 없으면 연락」은 그대로 잡음)
+  const notMe = /(본인\s*(사용|결제|신청|주문|구매)?\s*(이|가|이시)?\s*(아니|아닌|아닐|아니시|미사용|사용\s*(하지\s*)?않)|(신청|주문|결제|사용)\s*(하지\s*(않|없)(?!으면)|한\s*적\s*(않|없))|아니(면|라면|시면)\s*["「'“]?\s*아니(오|요)|요청\s*(하지\s*(않|없)(?!으면)|한\s*적\s*(않|없)))[^\n]{0,30}\n?[^\n]{0,20}(회신|답장|연락|전화|문의|신고|눌러|연결|상담|취소\s*(요청|접수|신청))/.test(noNeg);
   const replyAsk = /(회신|답장)\s*(해\s*주|하여\s*주|주세요|바랍|하세요|하시면|부탁)|["「'“]\s*(네|예|아니오|아니요|1|2)\s*["」'”]\s*(를|을|로|라고)?\s*(회신|답장|보내)/.test(noNeg);
   const notMeCall = phoneRows.some((r) => r.어디 === '문자 속 번호' && !/대표 전화와 같음/.test(r.글)) || (!phoneRows.some((r) => r.어디 === '문자 속 번호') && /(?<!\d)\d{4}-\d{4}(?!\d)\s*(번|으로|로)?\s*(전화|연락|문의)/.test(noNeg));
   if (notMe && kind !== '수사기관·법원' && (replyAsk || notMeCall) && !hard.some((h) => /공식 번호가 아닌 문자 속 번호로 전화/.test(h))) (!replyAsk && org && phoneRows.some((r) => r.어디 === '문자 속 번호' && r.등급 !== '휴대폰' && !/대표 전화와 같음/.test(r.글)) ? (w) => hard.push(w) : hardW)(replyAsk ? '결제·로그인·개통 알림이라며 본인이 아니면 문자에 답장하라고 해요(답장한 번호로 사기 전화가 와요)' : '결제·로그인·개통 알림이라며 본인이 아니면 공식 대표 전화가 아닌 문자 속 번호로 연락하라고 해요');
