@@ -1,6 +1,6 @@
 {
   "name": "family-check-mcp",
-  "version": "1.9.19",
+  "version": "1.9.20",
   "private": true,
   "type": "module",
   "description": "수상한 문자·카톡을 공식 주소·대표 전화와 대조하는 MCP 서버(Streamable HTTP)",

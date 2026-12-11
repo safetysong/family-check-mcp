@@ -152,6 +152,10 @@ export function findOrg(text, claimed) {
   t2 = t2.replace(/운전면허증?(을|를)?(꼭)?(지참|소지|챙겨|사본|필요|원본)/g, '#');
   // 「[무료강의] 초보도 바로 따라 하는 스마트스토어 해외구매대행 무료 강의」처럼 맨 앞 머리표가 강의·세미나 갈래뿐이고 회사 이름이 강의 주제로만 나오면 그 회사가 보낸 문자가 아님(강의 주제의 「스마트스토어」를 네이버 문자로 보지 않음, 12/11 정답맞춤 강의2 K2641·K2841), 「○○ 주최·주관」처럼 연 곳으로 밝히면 그대로
   if (/^\s*(\[(web발신|국외발신|국제발신)\]\s*)?[\[(<【]?\s*(무료\s*)?(세미나|특강|강의|강연|설명회|강좌|클래스|웨비나)/i.test(String(text || '').normalize('NFKC'))) for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![^.!?]{0,20}(주최|주관|에서(드리|알려|안내|진행|개최|준비)))(?=[^.!?]{0,25}(강의|특강|세미나|강좌|클래스|웨비나|설명회|교육))', 'g'), '#'); }
+  // 「[리서치패널] 5분 설문 참여 시 네이버페이 포인트 5,000원 즉시 지급!」「[설문조사] 참여 시 스타벅스 쿠폰 증정」처럼 맨 앞 머리표가 설문·조사·리서치 패널 갈래이고 회사 이름이 참여 대가(포인트·쿠폰을 지급·증정·발송·적립)로만 나오면 그 회사가 보낸 문자가 아님(47판 L5019·L5219 정답 C, 설문 대가 상표는 보낸 곳이 아님, 정답맞춤 「가벼운주제」)
+  if (/^\s*(\[(web발신|국외발신|국제발신)\]\s*)?[\[(<【][^\]\n]{0,12}(설문|조사|리서치|패널|리워드)/i.test(String(text || '').normalize('NFKC'))) for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=[^#]{0,16}(지급|증정|발송|적립))', 'g'), '#'); }
+  // 「[치과스케일링] 연 1회 건강보험 치석제거 대상자 안내 … 예약 문의」처럼 맨 앞 머리표가 병원·치과·약국 같은 진료하는 곳이면 보낸 곳은 그 진료하는 곳이고, 본문의 「건강보험」은 공단이 아니라 보험 제도 이름(진료비를 건강보험이 내 줌)이라 「공단·공사」 꼬리 없이 나온 공공기관 이름은 보낸 곳에서 뺌(48판 M0067 정답 N-3)
+  if (/^\s*(\[(web발신|국외발신|국제발신)\]\s*)?[\[(<【][^\]\n]{0,14}(치과|의원|병원|한의원|약국|안과|내과|외과|피부과|소아과|이비인후과|산부인과|검진\s*센터|클리닉)/i.test(String(text || '').normalize('NFKC'))) for (const [w, o] of pool) { const n = norm(w); if (n.length >= 2 && o.주소.some((d) => /\.(go|or)\.kr$/.test(d))) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!(공단|공사|심사평가원|에서|이))', 'g'), '#'); }
   // 「사장님, 네이버 플레이스 상위노출 대행 월 9만원」처럼 가게 사장님에게 마케팅·광고 대행을 파는 광고에서 회사 이름이 플레이스·스마트스토어·블로그·리뷰 같은 광고 주제로만 나오면 그 회사가 보낸 문자가 아님(12/11 38판 L0611·L1007, 우리 정답 기준 업종 광고 C-1)
   if (/사장님/.test(String(text || '')) && /(대행|상위\s*노출|트래픽|키워드|마케팅|광고|홍보|리뷰\s*(관리|작업|방어|답글))/.test(String(text || ''))) for (const [w] of pool) { const n = norm(w); if (n.length >= 2) t2 = t2.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=(플레이스|스마트플레이스|스마트스토어|블로그|지도|검색|리뷰|쇼핑|키워드|광고))', 'g'), '#'); }
   // 「[건강보험심사평가원]」 안의 「건강보험」처럼 부르는 말 뒤에 글자가 더 붙어 공단·공사·○○원 같은 다른 기관 이름이 되고 그 이름이 이 기관의 이름이 아니면 이 기관이 아님(목록에 없는 기관을 이름이 겹치는 다른 기관으로 보고 「공식 주소 아님」으로 판정하지 않게, 12/10 6판 처음 채점)
@@ -169,6 +173,8 @@ export function findOrg(text, claimed) {
   const privOrg = (o) => o.주소.length > 0 && !o.주소.some((d) => /(\.(go|or|ac|re|mil)\.kr|\.gov\.kr|^gov\.kr)$/.test(d));
   const headHit = head && pool.find(([w, o]) => norm(w).length >= 2 && head.includes(norm(w)) && t2.includes(norm(w)) && !otherOrg(w, o) && !(privOrg(o) && glued(w)));
   if (headHit) return headHit[1];
+  // 「[서울교통공사] … 국세청 홈택스(www.hometax.go.kr)에서 카드번호를 등록하세요」처럼 맨 앞 머리표가 공사·공단·재단 같은 기관 이름인데 목록에 없으면, 보낸 곳은 그 목록에 없는 기관이고 본문에 나온 다른 기관은 가 보라는 곳일 뿐이라 그 기관을 보낸 곳으로 삼지 않음(보낸 번호를 본문 기관 대표 전화와 견주지 않게, 12/11 50판 M1095)
+  if (head && /(공사|공단|재단|진흥원|공제회|협회|연구원|위원회|조합|연맹)$/.test(head) && !pool.some(([w]) => head.includes(norm(w)) && norm(w).length >= 2)) return null;
   const hit = pool.find(([w, o]) => norm(w).length >= 2 && t2.includes(norm(w)) && !otherOrg(w, o) && !(privOrg(o) && glued(w)));
   return hit ? hit[1] : null;
 }
@@ -182,11 +188,11 @@ export const KINDS = [
   // 광고의 「무료배송」 「배송비 무료」는 혜택 문구지 배송 안내가 아님(12/11 18판 J4150 명절 선물 광고를 택배 안내로 봄), 반송·주소 오류 같은 말이 있으면 그대로 택배·배송
   ['택배·배송', /(택배|(?<!무료\s?)배송(?!\s?비\s?(무료|0원|없))|운송장|송장|주소지|주소 ?(불일치|오류|확인|불명)|부재|반송|보관 ?중|물품 ?(이 ?|을 ?|의 ?)?(도착|보관|배송|반송|수령|인수|발송|픽업)|도착 예정)/],
   ['과태료·통행료', /(과태료|범칙금|교통 ?(법규 ?)?위반|신호 ?위반|속도 ?위반|주정차|통행료|하이패스)/],
-  ['지원금·환급', /(지원금|보조금|바우처|장려금|소비 ?쿠폰|민생|환급금?|재난 ?지원|국민 ?지원|생활 ?안정)/],
+  ['지원금·환급', /(지원금|보조금|직불금|바우처|장려금|소비 ?쿠폰|민생|환급금?|재난 ?지원|국민 ?지원|생활 ?안정)/],
   ['요금·미납', /(전기 ?요금|가스 ?요금|수도 ?요금|통신 ?요금|주차 ?요금|관리비|단전|단수|요금[^\n]{0,10}(미납|연체|체납)|미납 ?요금|(비용|수강료|학원비|회비|관리비)[^\n]{0,10}(미납|연체|체납|실패))/],
   ['중고거래', /(당근|번개장터|중고나라|중고 ?거래|안전 ?(결제|거래) ?(요청|링크|확인))/],
   // 「한도 조회·상향」은 빌리는 돈(대출·신용·카드) 한도일 때만 대출 권유, 앞에 받는 혜택 낱말(지원·훈련비·할인·세액공제·적립·바우처 등)이 붙으면 그 혜택을 얼마나 받는지 보는 말(12/11 32판 J0080 「국민내일배움카드 훈련비 지원 한도 조회」, 모든 회차 같은 꼴 할인·세액공제·지원 한도 3개 정답 모두 N)
-  ['대출 권유', /(급전|무서류|서류 ?없이 ?(당일|대출|입금)|대환 ?대출|저금리 ?(대출|전환)|대출 ?(승인|가능|한도|상담|안내|신청|진행)|(?<!(보장|보상|보험|지원|훈련비|할인|공제|적립|포인트|바우처|혜택|멤버십)\s?)한도 ?(조회|상향)|정부 ?지원 ?대출|햇살론|신용 ?(등급|점수) ?(상향|올려))/],
+  ['대출 권유', /(급전|무서류|서류 ?없이 ?(당일|대출|입금)|대환 ?대출|저금리 ?(대출|전환)|대출 ?(승인|가능|한도|상담|신청|진행)|(?<!(보장|보상|보험|지원|훈련비|할인|공제|적립|포인트|바우처|혜택|멤버십)\s?)한도 ?(조회|상향)|정부 ?지원 ?대출|햇살론|신용 ?(등급|점수) ?(상향|올려))/],
   ['카드·결제 승인', /(승인|(?<!선\s?)결제|해외 ?(사용|결제)|카드 ?(발급|배송|도용)|본인 ?아닐 ?경우|명의 ?도용)/],
   ['건강보험·검진', /(건강 ?검진|건강 ?보험|검진 ?(결과|안내|대상)|국민연금)/],
   // 「출석」만으로는 수사기관이 아님: 앱·게임·학교의 「출석 체크·출석 보상」이 흔함, 수사기관 꼴은 「출석 요구(서)·출석하셔야·출석 바랍니다·출석 일시」(12/11 바꿔 쓰기 V19_20 「[카카오게임즈] 출석 보상」을 경찰 문자로 봄)
@@ -195,7 +201,9 @@ export const KINDS = [
   ['투자·부업', INVEST],
 ];
 // 문자가 맨 앞 [표]로 스스로 밝힌 갈래(「[중고거래]」)가 있으면 그 갈래를 먼저 씀, 본문 낱말(「물품」) 차례로 다른 갈래가 먼저 잡히지 않게(12/10 11판 중고거래 약속 문자를 택배로 봄)
-export const kindOf = (text) => { const t = String(text || ''); const tag = (t.match(/^\s*(?:\[(?:Web발신|국외발신|국제발신)\]\s*)?[\[【]([^\]】\n]{2,12})[\]】]/i) || [])[1]; const byTag = tag && KINDS.find(([, re]) => re.test(tag)); return (byTag || KINDS.find(([, re]) => re.test(t)) || [''])[0]; };
+// 「예약하신 도서가 도착했습니다 … 대출 가능합니다」처럼 도서·자료를 빌리는 말의 「대출」은 돈 대출이 아님(48판 L5356 성산도서관), 돈 낱말(금리·한도·원·만원)이 함께 있으면 그대로
+const BOOK_LOAN = (t) => /(도서|책|자료실|도서관|열람|반납)/.test(t) && !/(금리|한도|이자|대환|신용|\d\s*(만\s*)?원)/.test(t);
+export const kindOf = (text) => { const t0 = String(text || ''); const t = BOOK_LOAN(t0) ? t0.replace(/대출/g, '빌림') : t0; const tag = (t.match(/^\s*(?:\[(?:Web발신|국외발신|국제발신)\]\s*)?[\[【]([^\]】\n]{2,12})[\]】]/i) || [])[1]; const byTag = tag && KINDS.find(([, re]) => re.test(tag)); return (byTag || KINDS.find(([, re]) => re.test(t)) || [''])[0]; };
 
 // 갈래별로 공식 길로 확인하는 법(기관을 모를 때)
 const KIND_HOW = {
@@ -357,7 +365,7 @@ function judgeHost(h, org, text) {
     if (front) return front;
     // 주소가 목록에 있는 다른 회사(같은 계열 아님)의 공식 주소 그대로면 흉내 낸 사기 주소가 아니라 남의 진짜 주소(「[삼성카드]」 문자에 shinhancard.com, 12/11 22판 J7551), 사기꾼이 그 주소를 쓸 수 없으니 사기 의심이 아니라 왜 남의 주소를 적었는지 확인할 일(보낸 번호가 남의 번호일 때와 같은 이치)
     const other = owner && owner !== org && !(org.이름.startsWith(owner.이름) || owner.이름.startsWith(org.이름)) ? { 남의주소: owner.이름 } : {};
-    return { 등급: '다름', ...(oldNote ? { 묵은: true } : {}), ...other, 글: `${org.이름} 공식 주소(${org.주소.join(', ')})가 아님${owner ? `(${owner.이름} 주소)` : ''}${oldNote}` };
+    return { 등급: '다름', ...(oldNote ? { 묵은: true } : {}), ...(nearMiss(h, stems) ? { 근접: true } : {}), ...other, 글: `${org.이름} 공식 주소(${org.주소.join(', ')})가 아님${owner ? `(${owner.이름} 주소)` : ''}${oldNote}` };
   }
   if (owner) return { 등급: '같음', 글: `${owner.이름} 공식 주소와 같음(문자가 밝힌 기관은 못 찾음)` };
   const days0 = ageDays(h);
@@ -388,6 +396,10 @@ export function compareMessage(text, sender, claimed) {
   // 괄호 속 주소가 같은 주인이 3년 넘게 쓴 주소일 때만 가게 이름으로 봄, 새 주소·모르는 주소(「USD 320.00(card-refund-kr.com)」)는 가게 이름처럼 꾸민 링크일 수 있어 그대로 주소로 대조(12/11 바꿔 쓰기 V19_03, 정답 AI 셋 중 둘이 S-1)
   const paren = [...String(text || '').normalize('NFKC').matchAll(/(?:승인|(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩)\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*(?:원|USD|KRW|EUR|JPY|CNY|GBP))\s*[(（]\s*((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,12})(?:\/[A-Za-z0-9_-]{0,20})?\s*[)）]/g)].map((m) => m[1].toLowerCase()).filter((p) => longUsed(p));
   if (paren.length) { for (const p of paren) merch.add(p); hosts = hosts.filter((h) => !paren.includes(h)); }
+  // 「SSG.COM 주문 상품 배송 출발」처럼 대문자로만 쓰고 http·www·경로 없이 바로 뒤에 주문·상품·구매 같은 가게 낱말이 붙은 글자는 쇼핑몰 이름으로 쓴 것이지 누르라는 주소가 아님, 괄호 꼴과 같이 같은 주인이 3년 넘게 쓴 주소일 때만(새 주소는 가게 이름처럼 꾸민 링크일 수 있어 그대로 대조, 12/11 43판 L3328)
+  const shopName = [...String(text || '').normalize('NFKC').matchAll(/(?<![A-Za-z0-9./:@-])((?:[A-Z0-9-]+\.)+[A-Z]{2,12})(?![A-Za-z0-9./])\s*(?:에서\s*)?(?:주문|상품|구매|쇼핑|몰|회원|포인트)/g)].map((m) => m[1].toLowerCase()).filter((p) => !/^www\./.test(p) && longUsed(p) && !new RegExp('(www\\.|://)' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(String(text || '').normalize('NFKC')));
+  // 같은 주소가 www·http 꼴로 따로 적혀 있으면(「배송 조회는 www.ssg.com에서」) 그 주소는 그대로 대조함(12/11 25판 K1301)
+  if (shopName.length) { for (const p of shopName) merch.add(p); hosts = hosts.filter((h) => !shopName.includes(h)); }
   // 금액 바로 뒤에 대문자로만 쓴 가게 이름에 가게 표시 꼬리(/BILL·/PAY)가 붙은 것(「해외승인 USD 19.99 APPLE.COM/BILL」)도 결제한 가게 이름, 괄호 꼴과 같이 같은 주인이 3년 넘게 쓴 주소일 때만(12/11 31판 K4449, 우리 정답 기준 S-1 「결제한 가게 이름으로 쓰인 글자는 주소로 보지 않는다」)
   if (kind === '카드·결제 승인') {
     const tail = [...String(text || '').normalize('NFKC').matchAll(/(?:(?:USD|KRW|EUR|JPY|CNY|GBP|\$|₩)\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*원)\s+((?:[A-Z0-9-]+\.)+[A-Z]{2,12})\/[A-Z0-9_*-]{1,20}(?![A-Za-z0-9./])/g)].map((m) => m[1].toLowerCase()).filter((p) => longUsed(p));
@@ -425,12 +437,15 @@ export function compareMessage(text, sender, claimed) {
     // 보낸 번호가 목록에 있는 다른 회사(같은 계열 아님)의 대표 전화면, 발송 번호를 따로 쓰는 흔한 일이 아니라 남의 번호를 쓴 것(「[GS25]」 문자가 CU 대표 번호 1577-8007에서 옴, 12/11 21판 J7259·J7455, 서버 답 못 보는 AI 둘이 같은 꼴 15개를 다시 매긴 선 `정답맞춤/편의점번호/`)
     // 번호 주인의 이름이 문자 안에 나오면(「[KB국민은행] KB국민카드 승인」이 국민카드 번호에서, 「정부24에서 발급」 안내가 정부24 번호에서) 그 주인이 보낸 것이라 남의 번호가 아님, 112 같은 짧은 번호는 대조하지 않음
     const nmS = (s) => String(s || '').normalize('NFKC').replace(/\s/g, '').toLowerCase();
-    const knownS = org && !offTel.includes(d) && d.length >= 8 ? ORGS.find((o) => o !== org && o.전화.map(digits).includes(d) && !(org.이름.startsWith(o.이름) || o.이름.startsWith(org.이름)) && ![o.이름, ...o.부르는말].some((w) => nmS(w).length >= 2 && nmS(text).includes(nmS(w)))) : null;
+    // 카드 승인 문자는 카드사 번호로 오고 본문의 회사 이름(「89,000원 승인 … 한국전력공사(공공요금)」)은 돈을 받은 가맹점이라, 보낸 번호가 카드사 대표 전화면 남의 번호가 아님(12/11 43판 L3207 법인카드 승인이 국민카드 번호에서)
+    const knownS = org && !offTel.includes(d) && d.length >= 8 ? ORGS.find((o) => o !== org && o.전화.map(digits).includes(d) && !(kind === '카드·결제 승인' && /카드/.test(o.이름) && /(승인|결제)/.test(text) && /\d[\d,]*\s*원/.test(text)) && !(org.이름.startsWith(o.이름) || o.이름.startsWith(org.이름)) && ![o.이름, ...o.부르는말].some((w) => nmS(w).length >= 2 && nmS(text).includes(nmS(w)))) : null;
     if (knownS && !isMobile(sender)) { phoneRows.push({ 어디: '보낸 번호', n: sender, 글: `${org.이름} 대표 전화가 아님(${knownS.이름} 번호)`, 등급: '다름', 남의번호: true }); return { kind, org, hostRows, phoneRows, merch: [...merch] }; }
     // 문자가 목록 밖 이름을 머리표로 밝혔는데(「[교원]」) 보낸 번호가 목록에 있는 금융회사(은행·카드·증권·보험) 대표 전화면 남의 번호: 금융회사 고객센터 번호는 그 회사 고객 안내에만 쓰고 다른 회사가 빌려 쓰지 않음(12/11 21판 J7275 「[교원] 학원 수업 휴강 안내」가 유안타증권 1588-2600에서 옴, 정답맞춤 「증권사번호」 가·나 같음 C-3)
     // 머리표가 금융·공공 이름이거나 알림·안내 같은 갈래 낱말이면, 또는 번호 주인 이름이 문자에 나오면 뺌, 금융회사가 아닌 번호 주인(「[국토교통부]」가 한국교통안전공단 번호, 「[B마트]」가 배달의민족 번호)은 상위 기관·같은 회사 다른 상표일 수 있어 그대로 둠(모든 회차 같은 꼴 7개 중 이 줄에 드는 것은 J7275 하나)
+    // 「[수협중앙회]」가 수협은행 번호로 온 것처럼 금융회사 이름에서 은행·카드 같은 업종 꼬리를 뗀 상표(수협·농협·신협)로 머리표가 시작하면 같은 계열(중앙회·은행·카드)이라 남의 번호가 아님(12/11 51판 M1429·M1629)
+    const sameBrand = (o, h) => { const st = nmS(String(o.이름).replace(/(은행|카드|증권|보험|생명|화재|손해보험|캐피탈|저축은행)$/, '')); return st.length >= 2 && nmS(h).startsWith(st) && (st.length >= 3 || /(중앙회|금융|지주|조합)/.test(String(h))); };
     const headF = !org ? ((String(text || '').normalize('NFKC').match(/^\s*(?:\[(?:Web발신|국외발신|국제발신)\]\s*)?\[([^\]]{2,20})\]/) || [])[1] || '').trim() : '';
-    const knownF = headF && !/(광고|알림|안내|공지|발신|web|예약|확인|결과|이벤트|특가|할인|사칭)/i.test(headF) && !/(은행|카드|증권|보험|생명|화재|손보|캐피탈|저축|금융|투자|페이|뱅크|부|청|처|공단|공사|위원회|진흥원|개발원|연구원|재단|센터)$/.test(headF) && d.length >= 8 && !isMobile(sender) ? ORGS.find((o) => o.갈래 === '금융' && o.전화.map(digits).includes(d) && ![o.이름, ...o.부르는말].some((w) => nmS(w).length >= 2 && (nmS(text).includes(nmS(w)) || nmS(w).includes(nmS(headF))))) : null;
+    const knownF = headF && !/(광고|알림|안내|공지|발신|web|예약|확인|결과|이벤트|특가|할인|사칭)/i.test(headF) && !/(은행|카드|증권|보험|생명|화재|손보|캐피탈|저축|금융|투자|페이|뱅크|부|청|처|공단|공사|위원회|진흥원|개발원|연구원|재단|센터)$/.test(headF) && d.length >= 8 && !isMobile(sender) ? ORGS.find((o) => o.갈래 === '금융' && o.전화.map(digits).includes(d) && ![o.이름, ...o.부르는말].some((w) => nmS(w).length >= 2 && (nmS(text).includes(nmS(w)) || nmS(w).includes(nmS(headF)))) && !sameBrand(o, headF)) : null;
     // 머리표가 센터·병원·연구원처럼 산하 공단을 두지 않는 기관 이름(「[국립암센터]」)인데 보낸 번호가 목록에 있는 공공기관(국민건강보험공단 등) 대표 전화면, 문자가 밝힌 곳이 아닌 다른 기관 번호라 남의 번호(우리 정답 기준 「보낸 번호」 줄 C-3, 12/11 33판 J1227, 정답맞춤 「공공연계번호」 가·나 같음), 「[국토교통부]」처럼 부·처·청 머리표는 산하 공단(한국교통안전공단)이 그 일을 맡아 보내므로 뺌(같은 정답맞춤 J7585·K4225 N)
     const knownP = !knownF && headF && /(센터|병원|의료원|연구원|연구소|재단|협회|대학교|학교)$/.test(headF) && d.length >= 8 && !isMobile(sender) ? ORGS.find((o) => ['공공', '교통'].includes(o.갈래) && o.전화.map(digits).includes(d) && ![o.이름, ...o.부르는말].some((w) => nmS(w).length >= 2 && (nmS(headF).includes(nmS(w)) || nmS(w).includes(nmS(headF))))) : null;
     if (knownP) { phoneRows.push({ 어디: '보낸 번호', n: sender, 글: `문자가 밝힌 ${headF} 번호가 아니라 ${knownP.이름} 대표 전화`, 등급: '다름', 남의번호: true, 주인: knownP.이름 }); return { kind, org, hostRows, phoneRows, merch: [...merch] }; }
